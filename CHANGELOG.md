@@ -6,6 +6,7 @@ All notable changes to Tally are listed here. The format follows [Keep a Changel
 
 ### Fixed
 - Linking an account to the shared history no longer deletes a clashing file that has the same size but different content. It now goes to the backup folder like any other clash.
+- Weekly limits for a single model or surface now show its name instead of `[object Object]`.
 
 ## [1.0.0] - 2026-12-23
 

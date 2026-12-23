@@ -52,3 +52,12 @@ test('readCredentials returns the OAuth block or null', () => {
   write(path.join(dir, '.credentials.json'), '{not json');
   assert.equal(readCredentials(dir), null);
 });
+
+test('scoped limits are labelled with their model or surface', () => {
+  const label = (scope) => normalizeUsage({ limits: [{ kind: 'weekly_scoped', group: 'weekly', percent: 5, scope }] }).limits[0].label;
+  assert.equal(label({ model: { id: 'claude-fable-5', display_name: 'Fable' }, surface: null }), 'Weekly · Fable');
+  assert.equal(label({ model: null, surface: { display_name: 'Cowork' } }), 'Weekly · Cowork');
+  assert.equal(label({ model: 'Opus' }), 'Weekly · Opus');
+  assert.equal(label('Sonnet'), 'Weekly · Sonnet');
+  assert.equal(label({ model: { unknown: 1 } }), 'Weekly scoped', 'an unknown shape must not leak into the label');
+});

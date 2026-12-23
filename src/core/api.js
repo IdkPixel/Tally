@@ -191,11 +191,21 @@ const KIND_LABELS = {
   seven_day_cowork: 'Weekly · Cowork',
 };
 
+// A scope says which model or surface a limit is for: plain text or nested objects.
+function scopeLabel(scope) {
+  if (typeof scope === 'string') return scope;
+  if (!scope || typeof scope !== 'object') return '';
+  const own = [scope.display_name, scope.name, scope.label].find((v) => v && typeof v === 'string');
+  return own || scopeLabel(scope.model) || scopeLabel(scope.surface);
+}
+
 function prettyKind(kind, scope) {
   if (KIND_LABELS[kind]) return KIND_LABELS[kind];
+  const label = scopeLabel(scope);
+  if (kind === 'weekly_scoped' && label) return 'Weekly · ' + label;
   let s = String(kind).replace(/_/g, ' ');
   s = s.charAt(0).toUpperCase() + s.slice(1);
-  if (scope) s += ' · ' + (typeof scope === 'string' ? scope : (scope.name || scope.model || ''));
+  if (label) s += ' · ' + label;
   return s;
 }
 
