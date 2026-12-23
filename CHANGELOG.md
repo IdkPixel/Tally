@@ -2,6 +2,11 @@
 
 All notable changes to Tally are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+- Renewing an expired token no longer overwrites the credentials if you signed in or out of that account in the meantime.
+
 ## [1.0.0] - 2026-12-23
 
 First public release.

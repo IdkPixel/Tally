@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('path');
-const { detectPlan, normalizeUsage, readCredentials } = require('../src/core/api');
+const { detectPlan, normalizeUsage, readCredentials, fetchUsage } = require('../src/core/api');
 const { tmpDir, write } = require('./helpers');
 
 test('detectPlan recognises Pro, Max tiers, Team seats and falls back to credentials', () => {
@@ -50,5 +50,54 @@ test('readCredentials returns the OAuth block or null', () => {
   write(path.join(dir, '.credentials.json'), JSON.stringify({ claudeAiOauth: { accessToken: 'a', refreshToken: 'r', expiresAt: 1 } }));
   assert.equal(readCredentials(dir).accessToken, 'a');
   write(path.join(dir, '.credentials.json'), '{not json');
+  assert.equal(readCredentials(dir), null);
+});
+
+function expiredAccount(prefix) {
+  const dir = tmpDir(prefix);
+  const file = path.join(dir, '.credentials.json');
+  const save = (oauth) => write(file, JSON.stringify({ claudeAiOauth: oauth }));
+  save({ accessToken: 'old', refreshToken: 'old-refresh', expiresAt: 1, subscriptionType: 'pro' });
+  return { dir, file, save };
+}
+
+// Answers the token endpoint with renewed tokens and records the token used for usage calls.
+function stubFetch(t, onRefresh) {
+  const usedTokens = [];
+  t.mock.method(globalThis, 'fetch', async (url, opts) => {
+    if (String(url).endsWith('/oauth/token')) {
+      onRefresh();
+      return new Response(JSON.stringify({ access_token: 'renewed', refresh_token: 'renewed-refresh', expires_in: 3600 }));
+    }
+    usedTokens.push(opts.headers.Authorization);
+    return new Response('{}');
+  });
+  return usedTokens;
+}
+
+test('an expired token is renewed and written back', async (t) => {
+  const { dir } = expiredAccount('renew');
+  const usedTokens = stubFetch(t, () => {});
+  await fetchUsage(dir, { allowRefresh: true });
+  const saved = readCredentials(dir);
+  assert.equal(saved.accessToken, 'renewed');
+  assert.equal(saved.refreshToken, 'renewed-refresh');
+  assert.equal(saved.subscriptionType, 'pro');
+  assert.deepEqual(usedTokens, ['Bearer renewed']);
+});
+
+test('renewing never overwrites a sign-in that happened meanwhile', async (t) => {
+  const { dir, save } = expiredAccount('relogin');
+  const other = { accessToken: 'other', refreshToken: 'other-refresh', expiresAt: Date.now() + 3600 * 1000, subscriptionType: 'max' };
+  const usedTokens = stubFetch(t, () => save(other));
+  await fetchUsage(dir, { allowRefresh: true });
+  assert.deepEqual(readCredentials(dir), other);
+  assert.deepEqual(usedTokens, ['Bearer other']);
+});
+
+test('renewing never signs an account back in after a sign-out', async (t) => {
+  const { dir, file } = expiredAccount('signout');
+  stubFetch(t, () => write(file, '{}'));
+  await assert.rejects(fetchUsage(dir, { allowRefresh: true }), { code: 'no_credentials' });
   assert.equal(readCredentials(dir), null);
 });

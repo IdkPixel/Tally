@@ -34,13 +34,16 @@ function readCredentials(configDir) {
 }
 
 // Writes refreshed tokens back so Claude Code keeps working with the rotated refresh token.
-function writeTokens(configDir, tokens) {
+// Returns false, writing nothing, if the stored sign-in is no longer the one that was renewed.
+function writeTokens(configDir, tokens, renewedFrom) {
   const p = credentialsPath(configDir);
   const json = JSON.parse(fs.readFileSync(p, 'utf8')); // re-read right before writing
+  if (!json.claudeAiOauth || json.claudeAiOauth.refreshToken !== renewedFrom) return false;
   json.claudeAiOauth = Object.assign({}, json.claudeAiOauth, tokens);
   const tmp = p + '.tally-' + process.pid + '.tmp';
   fs.writeFileSync(tmp, JSON.stringify(json, null, 2), { encoding: 'utf8', mode: 0o600 });
   fs.renameSync(tmp, p);
+  return true;
 }
 
 async function request(url, opts = {}, timeoutMs = 15000) {
@@ -90,8 +93,11 @@ async function refreshTokens(configDir, creds) {
     expiresAt: Date.now() + (Number(body.expires_in) || 3600) * 1000,
   };
   if (body.scope) tokens.scopes = String(body.scope).split(' ').filter(Boolean);
-  writeTokens(configDir, tokens);
-  return Object.assign({}, creds, tokens);
+  if (writeTokens(configDir, tokens, creds.refreshToken)) return Object.assign({}, creds, tokens);
+  // Signed in again or out while renewing: what is stored now wins.
+  const current = readCredentials(configDir);
+  if (!current) throw new ApiError('Not signed in', 401, 'no_credentials');
+  return current;
 }
 
 // Returns a usable access token, refreshing only when the stored one has expired.
