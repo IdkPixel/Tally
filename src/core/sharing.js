@@ -45,6 +45,28 @@ function moveFile(src, dst) {
   }
 }
 
+// Compares two files of the same size, in chunks because transcripts can be large.
+function sameContent(a, b) {
+  const chunk = 1024 * 1024;
+  const bufA = Buffer.alloc(chunk);
+  const bufB = Buffer.alloc(chunk);
+  let fa;
+  let fb;
+  try {
+    fa = fs.openSync(a, 'r');
+    fb = fs.openSync(b, 'r');
+    for (;;) {
+      const na = fs.readSync(fa, bufA, 0, chunk, null);
+      const nb = fs.readSync(fb, bufB, 0, chunk, null);
+      if (na !== nb || bufA.compare(bufB, 0, nb, 0, na) !== 0) return false;
+      if (na === 0) return true;
+    }
+  } finally {
+    if (fa !== undefined) fs.closeSync(fa);
+    if (fb !== undefined) fs.closeSync(fb);
+  }
+}
+
 // Moves everything from src into dst. Name clashes keep the newer file in dst and
 // park the other one in backupDir, so nothing is ever lost.
 function mergeInto(src, dst, backupDir, stats) {
@@ -64,8 +86,9 @@ function mergeInto(src, dst, backupDir, stats) {
     }
     const ss = fs.statSync(s);
     const ds = fs.statSync(d);
-    if (ss.size === ds.size) {
-      fs.unlinkSync(s); // same content size: already present
+    const files = ss.isFile() && ds.isFile();
+    if (ss.size === ds.size && (!files || sameContent(s, d))) {
+      fs.unlinkSync(s); // already present
       stats.same++;
       continue;
     }
