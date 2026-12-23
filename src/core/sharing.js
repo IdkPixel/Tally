@@ -1,0 +1,127 @@
+'use strict';
+// Shared chat history: each account's chat folders become directory junctions that point
+// to the hub (the main ~/.claude), so every account sees and continues the same chats.
+// Junctions need no admin rights on Windows.
+
+const fs = require('fs');
+const path = require('path');
+
+// Folders Claude Code uses per conversation: transcripts, rewind checkpoints, todos, plans.
+const SHARED_ITEMS = ['projects', 'file-history', 'todos', 'plans'];
+
+function samePath(a, b) {
+  return path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase();
+}
+
+function real(p) {
+  try { return fs.realpathSync.native(p); } catch { return null; }
+}
+
+function isLink(p) {
+  try { return fs.lstatSync(p).isSymbolicLink(); } catch { return false; }
+}
+
+function itemLinked(configDir, hub, item) {
+  const p = path.join(configDir, item);
+  if (!isLink(p)) return false;
+  const r = real(p);
+  return !!r && samePath(r, real(path.join(hub, item)) || path.join(hub, item));
+}
+
+function status(configDir, hub) {
+  if (samePath(configDir, hub)) return { hub: true, shared: true, items: {} };
+  const items = {};
+  for (const it of SHARED_ITEMS) items[it] = itemLinked(configDir, hub, it);
+  return { hub: false, shared: SHARED_ITEMS.every((it) => items[it]), items };
+}
+
+function moveFile(src, dst) {
+  try {
+    fs.renameSync(src, dst);
+  } catch (e) {
+    if (e.code !== 'EXDEV') throw e; // different drive: copy then delete
+    fs.copyFileSync(src, dst);
+    fs.unlinkSync(src);
+  }
+}
+
+// Moves everything from src into dst. Name clashes keep the newer file in dst and
+// park the other one in backupDir, so nothing is ever lost.
+function mergeInto(src, dst, backupDir, stats) {
+  fs.mkdirSync(dst, { recursive: true });
+  for (const e of fs.readdirSync(src, { withFileTypes: true })) {
+    const s = path.join(src, e.name);
+    const d = path.join(dst, e.name);
+    if (e.isDirectory() && !isLink(s)) {
+      mergeInto(s, d, path.join(backupDir, e.name), stats);
+      try { fs.rmdirSync(s); } catch { /* not empty: something was kept */ }
+      continue;
+    }
+    if (!fs.existsSync(d)) {
+      moveFile(s, d);
+      stats.moved++;
+      continue;
+    }
+    const ss = fs.statSync(s);
+    const ds = fs.statSync(d);
+    if (ss.size === ds.size) {
+      fs.unlinkSync(s); // same content size: already present
+      stats.same++;
+      continue;
+    }
+    fs.mkdirSync(backupDir, { recursive: true });
+    if (ss.mtimeMs > ds.mtimeMs) {
+      moveFile(d, path.join(backupDir, e.name));
+      moveFile(s, d);
+    } else {
+      moveFile(s, path.join(backupDir, e.name));
+    }
+    stats.conflicts++;
+  }
+}
+
+// Links one account to the hub, merging its existing chats into the shared history first.
+function enable(configDir, hub) {
+  const stats = { moved: 0, same: 0, conflicts: 0, backup: null };
+  if (samePath(configDir, hub)) return stats;
+  const inside = (parent, child) => { const r = path.relative(path.resolve(parent), path.resolve(child)); return !!r && !r.startsWith('..') && !path.isAbsolute(r); };
+  if (inside(hub, configDir) || inside(configDir, hub)) {
+    throw new Error('This account folder is nested with the main Claude folder; it cannot be linked.');
+  }
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const backupRoot = path.join(hub, 'tally-merge-backups', path.basename(configDir) + '-' + stamp);
+  for (const it of SHARED_ITEMS) {
+    const p = path.join(configDir, it);
+    const target = path.join(hub, it);
+    fs.mkdirSync(target, { recursive: true });
+    if (itemLinked(configDir, hub, it)) continue;
+    if (isLink(p)) fs.unlinkSync(p); // stale link pointing elsewhere
+    if (fs.existsSync(p)) {
+      try {
+        mergeInto(p, target, path.join(backupRoot, it), stats);
+        fs.rmSync(p, { recursive: true, force: true });
+      } catch (e) {
+        const err = new Error(e.code === 'EBUSY' || e.code === 'EPERM'
+          ? 'Some chat files are in use. Close every Claude Code window of this account and try again.'
+          : e.message);
+        err.code = e.code;
+        throw err;
+      }
+    }
+    fs.symlinkSync(target, p, 'junction');
+  }
+  if (stats.conflicts) stats.backup = backupRoot;
+  return stats;
+}
+
+// Unlinks an account: it gets its own empty chat folders again. Shared chats stay in the hub.
+function disable(configDir, hub) {
+  if (samePath(configDir, hub)) return;
+  for (const it of SHARED_ITEMS) {
+    const p = path.join(configDir, it);
+    if (isLink(p)) fs.unlinkSync(p);
+    fs.mkdirSync(p, { recursive: true });
+  }
+}
+
+module.exports = { SHARED_ITEMS, status, enable, disable, real };

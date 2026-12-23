@@ -1,0 +1,508 @@
+'use strict';
+
+const { app, BrowserWindow, ipcMain, Tray, Menu, nativeImage, Notification, dialog, shell } = require('electron');
+const path = require('path');
+const fs = require('fs');
+const os = require('os');
+const { spawn } = require('child_process');
+const { Store, isDefaultDir, newManagedDir, DEFAULT_DIR } = require('./core/store');
+const sharing = require('./core/sharing');
+const { LocalUsage } = require('./core/localUsage');
+const { AccountMonitor } = require('./core/monitor');
+const api = require('./core/api');
+const projects = require('./core/projects');
+
+const captureArg = process.argv.find((a) => a.startsWith('--capture='));
+const CAPTURE = captureArg ? captureArg.slice('--capture='.length) : null;
+
+const gotLock = !!CAPTURE || app.requestSingleInstanceLock();
+if (!gotLock) app.quit();
+else app.on('second-instance', () => showWindow());
+
+app.setAppUserModelId('local.tally.monitor');
+// Isolated profile for testing; never set in normal use.
+if (process.env.TALLY_USER_DATA) app.setPath('userData', process.env.TALLY_USER_DATA);
+
+let win = null;
+let tray = null;
+let store = null;
+let quitting = false;
+const monitors = new Map();
+const notified = new Map(); // limitKey -> highest level notified
+
+// ---------- icon (drawn procedurally so the app ships without binary assets) ----------
+function hexToRgb(hex) {
+  const n = parseInt(hex.replace('#', ''), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+function drawIcon(size, pct, colorHex) {
+  const buf = Buffer.alloc(size * size * 4);
+  const c = size / 2;
+  const rOuter = size * 0.47;
+  const rInner = size * 0.30;
+  const [r, g, b] = hexToRgb(colorHex);
+  const frac = pct == null ? 1 : Math.min(1, Math.max(0, pct / 100));
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const dx = x + 0.5 - c;
+      const dy = y + 0.5 - c;
+      const d = Math.sqrt(dx * dx + dy * dy);
+      const i = (y * size + x) * 4;
+      let a = 0, R = 0, G = 0, B = 0;
+      if (d <= rOuter + 0.5) {
+        const edge = Math.min(1, rOuter + 0.5 - d);
+        if (d >= rInner) {
+          let ang = Math.atan2(dx, -dy) / (2 * Math.PI);
+          if (ang < 0) ang += 1;
+          const on = ang <= frac;
+          [R, G, B] = on ? [r, g, b] : [70, 72, 88];
+          a = 255 * edge;
+        } else {
+          [R, G, B] = [22, 23, 30];
+          a = 255 * edge;
+          if (d <= size * 0.11) [R, G, B] = [r, g, b];
+        }
+      }
+      buf[i] = B; buf[i + 1] = G; buf[i + 2] = R; buf[i + 3] = Math.round(a);
+    }
+  }
+  return nativeImage.createFromBitmap(buf, { width: size, height: size });
+}
+
+function levelColor(pct) {
+  if (pct == null) return '#8B7CFF';
+  if (pct >= 90) return '#FF5D6C';
+  if (pct >= 75) return '#FFB84D';
+  return '#3DD6B5';
+}
+
+// ---------- window ----------
+function createWindow() {
+  const s = store.settings;
+  win = new BrowserWindow({
+    width: 1240,
+    height: 800,
+    minWidth: 900,
+    minHeight: 600,
+    frame: false,
+    show: false,
+    backgroundColor: '#0B0B10',
+    title: 'Tally',
+    icon: drawIcon(64, 65, '#FF8A5B'),
+    alwaysOnTop: !!s.alwaysOnTop,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  });
+  win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+  win.once('ready-to-show', () => {
+    if (CAPTURE) win.showInactive();
+    else if (!process.argv.includes('--hidden')) win.show();
+  });
+  win.on('close', (e) => {
+    if (!quitting && store.settings.closeToTray && !CAPTURE) {
+      e.preventDefault();
+      win.hide();
+    }
+  });
+  win.on('maximize', () => send('window:state', { maximized: true }));
+  win.on('unmaximize', () => send('window:state', { maximized: false }));
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https:\/\//.test(url)) shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  win.webContents.on('will-navigate', (e) => e.preventDefault());
+
+  if (CAPTURE) {
+    win.webContents.once('did-finish-load', () => {
+      if (process.env.TALLY_CAPTURE_JS) setTimeout(() => win.webContents.executeJavaScript(process.env.TALLY_CAPTURE_JS).catch(() => {}), Number(process.env.TALLY_CAPTURE_DELAY || 9000) - 1500);
+      if (process.env.TALLY_CAPTURE_HOVER) {
+        setTimeout(async () => {
+          const sel = JSON.stringify(process.env.TALLY_CAPTURE_HOVER);
+          const pt = await win.webContents.executeJavaScript(`(() => { const el = document.querySelector(${sel}); if (!el) return null; el.scrollIntoView({ block: 'center' }); const r = el.getBoundingClientRect(); return [Math.round(r.x + r.width / 2), Math.round(r.y + r.height * 0.7)]; })()`).catch(() => null);
+          if (!pt) return;
+          await new Promise((r) => setTimeout(r, 400)); // let the scroll settle before hit-testing
+          const p2 = await win.webContents.executeJavaScript(`(() => { const r = document.querySelector(${sel}).getBoundingClientRect(); return [Math.round(r.x + r.width / 2), Math.round(r.y + r.height * 0.7)]; })()`).catch(() => pt);
+          for (const dx of [-3, 0]) win.webContents.sendInputEvent({ type: 'mouseMove', x: p2[0] + dx, y: p2[1] });
+        }, Number(process.env.TALLY_CAPTURE_DELAY || 9000) - 1100);
+      }
+      setTimeout(async () => {
+        const img = await win.webContents.capturePage();
+        fs.writeFileSync(CAPTURE, img.toPNG());
+        quitting = true;
+        app.exit(0);
+      }, Number(process.env.TALLY_CAPTURE_DELAY || 9000));
+    });
+  }
+}
+
+function showWindow() {
+  if (!win) return;
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
+}
+
+function send(channel, payload) {
+  if (win && !win.isDestroyed()) win.webContents.send(channel, payload);
+}
+
+// ---------- state broadcast ----------
+let broadcastTimer = null;
+function snapshotAll() {
+  return store.accounts.map((a) => monitors.get(a.id)).filter(Boolean).map((m) => m.snapshot());
+}
+
+function broadcast() {
+  if (broadcastTimer) return;
+  broadcastTimer = setTimeout(() => {
+    broadcastTimer = null;
+    const accounts = snapshotAll();
+    send('state', { accounts });
+    updateTray(accounts);
+  }, 200);
+}
+
+function fullState() {
+  return {
+    accounts: snapshotAll(),
+    settings: store.settings,
+    version: app.getVersion(),
+    platform: process.platform,
+    hub: DEFAULT_DIR,
+  };
+}
+
+// ---------- tray ----------
+function updateTray(accounts) {
+  if (!tray) return;
+  let max = null;
+  const lines = ['Tally'];
+  for (const a of accounts) {
+    const s = a.usage && a.usage.session ? Math.round(a.usage.session.percent) : null;
+    const w = a.usage && a.usage.weekly ? Math.round(a.usage.weekly.percent) : null;
+    if (s != null) max = Math.max(max || 0, s);
+    if (w != null) max = Math.max(max || 0, w);
+    const state = a.status === 'ok' ? `S ${s ?? '–'}% · W ${w ?? '–'}%` : a.status.replace('_', ' ');
+    lines.push(`${a.label}: ${state}`);
+  }
+  const tip = lines.join('\n').slice(0, 127);
+  tray.setToolTip(tip);
+  tray.setImage(drawIcon(32, max, levelColor(max)));
+}
+
+function createTray() {
+  tray = new Tray(drawIcon(32, null, '#8B7CFF'));
+  tray.setToolTip('Tally');
+  tray.on('click', () => (win.isVisible() && win.isFocused() ? win.hide() : showWindow()));
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: 'Open Tally', click: showWindow },
+    { label: 'Refresh all', click: () => refreshAll() },
+    { type: 'separator' },
+    { label: 'Quit', click: () => { quitting = true; app.quit(); } },
+  ]));
+}
+
+// ---------- notifications ----------
+function checkThresholds(mon, usage, seed) {
+  if (!usage || !usage.limits) return;
+  const warnAt = Number(store.settings.warnAt) || 80;
+  const levels = [warnAt, 95, 100].filter((v, i, arr) => arr.indexOf(v) === i).sort((a, b) => a - b);
+  for (const l of usage.limits) {
+    const key = mon.account.id + '|' + l.kind + '|' + (l.resetsAt || '');
+    const prev = notified.get(key) || 0;
+    const hit = levels.filter((v) => l.percent >= v).pop() || 0;
+    if (hit > prev) {
+      notified.set(key, hit);
+      if (!seed && store.settings.notify && Notification.isSupported()) {
+        const title = `${mon.account.label} · ${l.label}`;
+        const body = hit >= 100
+          ? `Limit reached. Resets ${formatReset(l.resetsAt)}.`
+          : `${Math.round(l.percent)}% used. Resets ${formatReset(l.resetsAt)}.`;
+        const n = new Notification({ title, body, icon: drawIcon(64, l.percent, levelColor(l.percent)) });
+        n.on('click', showWindow);
+        n.show();
+      }
+    }
+  }
+}
+
+function formatReset(iso) {
+  if (!iso) return 'soon';
+  const ms = Date.parse(iso) - Date.now();
+  if (ms <= 0) return 'now';
+  const h = Math.floor(ms / 3600000);
+  const m = Math.round((ms % 3600000) / 60000);
+  if (h >= 24) return `in ${Math.floor(h / 24)}d ${h % 24}h`;
+  return h ? `in ${h}h ${m}m` : `in ${m}m`;
+}
+
+// ---------- monitors ----------
+// ---------- shared chat history ----------
+// Accounts whose chat folders resolve to the same place share one transcript reader,
+// so tokens are counted once.
+const localPool = new Map();
+function localFor(acc) {
+  const projects = path.join(acc.configDir, 'projects');
+  const key = (sharing.real(projects) || projects).toLowerCase();
+  if (!localPool.has(key)) localPool.set(key, new LocalUsage(acc.configDir));
+  return { key, local: localPool.get(key) };
+}
+
+// Automatic linking (startup, discovery, new sign-ins) only touches folders inside the same
+// user folder as the hub. Folders elsewhere are linked only on an explicit user action.
+function isUnderHome(dir) {
+  const r = path.relative(path.dirname(DEFAULT_DIR), path.resolve(dir));
+  return !!r && !r.startsWith('..') && !path.isAbsolute(r);
+}
+
+function linkHistory(acc, explicit) {
+  if (!store.settings.shareHistory || isDefaultDir(acc.configDir)) return null;
+  if (!explicit && !isUnderHome(acc.configDir)) return null;
+  try {
+    const st = sharing.enable(acc.configDir, DEFAULT_DIR);
+    return { error: null, stats: st };
+  } catch (e) {
+    return { error: e.message };
+  }
+}
+
+function recountShared() {
+  const counts = {};
+  for (const m of monitors.values()) counts[m.localKey] = (counts[m.localKey] || 0) + 1;
+  for (const m of monitors.values()) m.sharedWith = counts[m.localKey];
+}
+
+function startMonitor(acc) {
+  if (monitors.has(acc.id)) return monitors.get(acc.id);
+  const linked = linkHistory(acc);
+  const { key, local } = localFor(acc);
+  const mon = new AccountMonitor(acc, store, {
+    local,
+    localKey: key,
+    sharing: sharing.status(acc.configDir, DEFAULT_DIR),
+    shareError: linked && linked.error,
+  });
+  let seeded = false;
+  mon.on('change', broadcast);
+  mon.on('usage', (u) => { checkThresholds(mon, u, !seeded); seeded = true; });
+  monitors.set(acc.id, mon);
+  recountShared();
+  // stagger first polls so several accounts don't hit the API at once
+  setTimeout(() => { if (monitors.get(acc.id) === mon) mon.start(); }, monitors.size * 400);
+  return mon;
+}
+
+function stopMonitor(id) {
+  const m = monitors.get(id);
+  if (m) { m.stop(); monitors.delete(id); recountShared(); }
+}
+
+function restartMonitors() {
+  for (const id of [...monitors.keys()]) stopMonitor(id);
+  localPool.clear();
+  for (const acc of store.accounts) startMonitor(acc);
+  broadcast();
+}
+
+function refreshAll() {
+  let i = 0;
+  for (const m of monitors.values()) setTimeout(() => m.poll(true), i++ * 300);
+}
+
+// ---------- terminal ----------
+function sanitize(s) {
+  return String(s).replace(/["&|<>^%!]/g, '').slice(0, 60);
+}
+
+function openTerminal(acc, command, folder) {
+  const env = Object.assign({}, process.env);
+  delete env.ELECTRON_RUN_AS_NODE;
+  delete env.ELECTRON_NO_ATTACH_CONSOLE;
+  // Don't leak a parent Claude Code session's variables into the new one.
+  for (const k of Object.keys(env)) if (/^CLAUDECODE$|^CLAUDE_CODE_/i.test(k)) delete env[k];
+  if (isDefaultDir(acc.configDir)) delete env.CLAUDE_CONFIG_DIR;
+  else env.CLAUDE_CONFIG_DIR = acc.configDir;
+  let cwd = os.homedir();
+  if (folder && projects.isDir(folder)) cwd = folder;
+  else if (acc.workDir && projects.isDir(acc.workDir)) cwd = acc.workDir;
+  const title = sanitize(`Claude Code - ${acc.label}`);
+  const shellCmd = store.settings.terminal === 'powershell'
+    ? `start "${title}" powershell.exe -NoExit -Command ${command}`
+    : `start "${title}" cmd.exe /k ${command}`;
+  const child = spawn('cmd.exe', ['/d', '/s', '/c', `"${shellCmd}"`], {
+    cwd,
+    env,
+    detached: true,
+    stdio: 'ignore',
+    windowsVerbatimArguments: true,
+    windowsHide: true,
+  });
+  child.on('error', (e) => dialog.showErrorBox('Could not open terminal', e.message));
+  child.unref();
+}
+
+// ---------- IPC ----------
+function registerIpc() {
+  ipcMain.handle('state:get', () => fullState());
+
+  ipcMain.handle('settings:update', (_e, patch) => {
+    const allowed = ['interval', 'autoRefreshTokens', 'notify', 'warnAt', 'closeToTray', 'launchAtLogin', 'terminal', 'alwaysOnTop'];
+    const clean = {};
+    for (const k of allowed) if (k in patch) clean[k] = patch[k];
+    if ('interval' in clean) clean.interval = Math.min(600, Math.max(30, Number(clean.interval) || 60));
+    if ('warnAt' in clean) clean.warnAt = Math.min(99, Math.max(10, Number(clean.warnAt) || 80));
+    const s = store.updateSettings(clean);
+    if ('launchAtLogin' in clean) {
+      app.setLoginItemSettings({ openAtLogin: !!s.launchAtLogin, args: ['--hidden'] });
+    }
+    if ('alwaysOnTop' in clean && win) win.setAlwaysOnTop(!!s.alwaysOnTop);
+    if ('interval' in clean) for (const m of monitors.values()) m.schedule();
+    return s;
+  });
+
+  ipcMain.handle('history:set-shared', (_e, on) => {
+    store.updateSettings({ shareHistory: !!on });
+    const results = [];
+    let backup = null;
+    for (const acc of store.accounts) {
+      if (isDefaultDir(acc.configDir)) continue;
+      try {
+        if (on) {
+          const st = sharing.enable(acc.configDir, DEFAULT_DIR);
+          if (st.backup) backup = st.backup;
+          results.push({ label: acc.label, ok: true, moved: st.moved, conflicts: st.conflicts });
+        } else {
+          sharing.disable(acc.configDir, DEFAULT_DIR);
+          results.push({ label: acc.label, ok: true });
+        }
+      } catch (e) {
+        results.push({ label: acc.label, ok: false, error: e.message });
+      }
+    }
+    restartMonitors();
+    return { on: !!on, results, backup, hub: DEFAULT_DIR, settings: store.settings };
+  });
+
+  ipcMain.handle('account:discover', () => {
+    const added = store.discover();
+    added.forEach(startMonitor);
+    broadcast();
+    return added.length;
+  });
+
+  ipcMain.handle('account:import', async () => {
+    const r = await dialog.showOpenDialog(win, {
+      title: 'Select a Claude Code config folder',
+      defaultPath: os.homedir(),
+      properties: ['openDirectory', 'showHiddenFiles'],
+    });
+    if (r.canceled || !r.filePaths[0]) return { ok: false };
+    const dir = r.filePaths[0];
+    if (!fs.existsSync(api.credentialsPath(dir))) {
+      return { ok: false, error: 'That folder has no .credentials.json. Pick a folder Claude Code has signed in to (e.g. C:\\Users\\you\\.claude).' };
+    }
+    if (store.findByDir(dir)) return { ok: false, error: 'This folder is already in Tally.' };
+    const acc = store.add({ configDir: dir });
+    linkHistory(acc, true); // importing is an explicit choice, so folders outside the user folder link too
+    startMonitor(acc);
+    broadcast();
+    return { ok: true, id: acc.id };
+  });
+
+  ipcMain.handle('account:create', (_e, { label, workDir }) => {
+    const name = String(label || '').trim() || 'New account';
+    const dir = newManagedDir(name);
+    const acc = store.add({ configDir: dir, label: name, workDir: workDir || '' });
+    startMonitor(acc);
+    openTerminal(acc, 'claude auth login');
+    broadcast();
+    return { ok: true, id: acc.id, configDir: dir };
+  });
+
+  ipcMain.handle('account:update', (_e, { id, patch }) => {
+    const acc = store.update(id, patch || {});
+    broadcast();
+    return !!acc;
+  });
+
+  ipcMain.handle('account:remove', (_e, id) => {
+    stopMonitor(id);
+    store.remove(id);
+    broadcast();
+    return true;
+  });
+
+  ipcMain.handle('account:reorder', (_e, ids) => { store.reorder(ids); broadcast(); return true; });
+  ipcMain.handle('account:refresh', (_e, id) => { const m = monitors.get(id); if (m) m.poll(true); return true; });
+  ipcMain.handle('account:refresh-all', () => { refreshAll(); return true; });
+
+  ipcMain.handle('account:projects', (_e, id) => {
+    const acc = store.find(id);
+    if (!acc) return [];
+    return projects.listProjects(acc.configDir, isDefaultDir(acc.configDir));
+  });
+
+  ipcMain.handle('account:folder-info', (_e, { id, folder }) => {
+    const acc = store.find(id);
+    return acc && folder ? projects.folderInfo(acc.configDir, folder) : null;
+  });
+
+  // mode: new | continue | resume  — chats are stored per folder, so the folder decides the history.
+  ipcMain.handle('account:terminal', (_e, { id, folder, mode, remember }) => {
+    const acc = store.find(id);
+    if (!acc) return { ok: false, error: 'Account not found' };
+    if (!folder || !projects.isDir(folder)) return { ok: false, error: 'That folder does not exist.' };
+    const flag = mode === 'continue' ? ' --continue' : mode === 'resume' ? ' --resume' : '';
+    if (remember) { store.update(id, { workDir: folder }); broadcast(); }
+    openTerminal(acc, 'claude' + flag, folder);
+    return { ok: true };
+  });
+  ipcMain.handle('account:login', (_e, id) => {
+    const acc = store.find(id);
+    if (acc) openTerminal(acc, 'claude auth login');
+    return !!acc;
+  });
+  ipcMain.handle('account:folder', (_e, id) => {
+    const acc = store.find(id);
+    if (acc) shell.openPath(acc.configDir);
+    return !!acc;
+  });
+  ipcMain.handle('account:pick-workdir', async () => {
+    const r = await dialog.showOpenDialog(win, { title: 'Default working folder', properties: ['openDirectory'] });
+    return r.canceled ? null : r.filePaths[0];
+  });
+
+  ipcMain.handle('open:url', (_e, url) => {
+    if (/^https:\/\/(claude\.ai|support\.claude\.com|www\.anthropic\.com)\//.test(url)) shell.openExternal(url);
+  });
+
+  ipcMain.on('window:minimize', () => win && win.minimize());
+  ipcMain.on('window:maximize', () => win && (win.isMaximized() ? win.unmaximize() : win.maximize()));
+  ipcMain.on('window:close', () => win && win.close());
+}
+
+// ---------- lifecycle ----------
+app.whenReady().then(() => {
+  if (!gotLock) return;
+  store = new Store(app.getPath('userData'));
+  store.discover();
+  registerIpc();
+  createWindow();
+  if (!CAPTURE) createTray();
+  for (const acc of store.accounts) startMonitor(acc);
+});
+
+app.on('before-quit', () => {
+  quitting = true;
+  for (const m of monitors.values()) m.stop();
+  if (store) store.flush();
+});
+
+app.on('window-all-closed', () => {
+  if (!store || !store.settings.closeToTray || CAPTURE) app.quit();
+});

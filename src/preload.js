@@ -1,0 +1,30 @@
+'use strict';
+const { contextBridge, ipcRenderer } = require('electron');
+
+const invoke = (ch) => (...args) => ipcRenderer.invoke(ch, ...args);
+
+contextBridge.exposeInMainWorld('tally', {
+  getState: invoke('state:get'),
+  updateSettings: invoke('settings:update'),
+  setSharedHistory: invoke('history:set-shared'),
+  discover: invoke('account:discover'),
+  importAccount: invoke('account:import'),
+  createAccount: invoke('account:create'),
+  updateAccount: (id, patch) => ipcRenderer.invoke('account:update', { id, patch }),
+  removeAccount: invoke('account:remove'),
+  reorder: invoke('account:reorder'),
+  refresh: invoke('account:refresh'),
+  refreshAll: invoke('account:refresh-all'),
+  openTerminal: (id, folder, mode, remember) => ipcRenderer.invoke('account:terminal', { id, folder, mode, remember }),
+  listProjects: invoke('account:projects'),
+  folderInfo: (id, folder) => ipcRenderer.invoke('account:folder-info', { id, folder }),
+  login: invoke('account:login'),
+  openFolder: invoke('account:folder'),
+  pickWorkDir: invoke('account:pick-workdir'),
+  openUrl: invoke('open:url'),
+  minimize: () => ipcRenderer.send('window:minimize'),
+  maximize: () => ipcRenderer.send('window:maximize'),
+  close: () => ipcRenderer.send('window:close'),
+  onState: (fn) => ipcRenderer.on('state', (_e, s) => fn(s)),
+  onWindowState: (fn) => ipcRenderer.on('window:state', (_e, s) => fn(s)),
+});

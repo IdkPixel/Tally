@@ -1,0 +1,54 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const path = require('path');
+const { detectPlan, normalizeUsage, readCredentials } = require('../src/core/api');
+const { tmpDir, write } = require('./helpers');
+
+test('detectPlan recognises Pro, Max tiers, Team seats and falls back to credentials', () => {
+  assert.equal(detectPlan({ organization: { organization_type: 'claude_pro' } }).name, 'Pro');
+  assert.equal(detectPlan({ organization: { organization_type: 'claude_max', rate_limit_tier: 'default_claude_max_20x' } }).name, 'Max 20x');
+  assert.equal(detectPlan({ organization: { organization_type: 'claude_max', rate_limit_tier: 'default_claude_max_5x' } }).name, 'Max 5x');
+  assert.equal(detectPlan({ organization: { organization_type: 'claude_team', seat_tier: 'premium' } }).name, 'Team · premium');
+  assert.equal(detectPlan(null, { subscriptionType: 'max', rateLimitTier: 'default_claude_max_20x' }).name, 'Max 20x');
+  assert.equal(detectPlan({ account: { has_claude_pro: true } }).key, 'pro');
+});
+
+test('normalizeUsage prefers the limits array and picks session and weekly', () => {
+  const u = normalizeUsage({
+    five_hour: { utilization: 38, utilization_precise: 37.8, resets_at: '2026-12-22T10:30:00+00:00' },
+    seven_day: { utilization: 30, utilization_precise: 29.5, resets_at: '2026-12-28T18:00:00+00:00' },
+    limits: [
+      { kind: 'session', group: 'session', percent: 38, percent_precise: 37.8, resets_at: '2026-12-22T10:30:00+00:00', is_active: true },
+      { kind: 'weekly_all', group: 'weekly', percent: 30, percent_precise: 29.5, resets_at: '2026-12-28T18:00:00+00:00' },
+      { kind: 'weekly_opus', group: 'weekly', percent: 12, resets_at: '2026-12-28T18:00:00+00:00' },
+    ],
+  });
+  assert.equal(u.session.percent, 37.8);
+  assert.equal(u.session.label, 'Current session');
+  assert.equal(u.weekly.percent, 29.5);
+  assert.equal(u.limits.length, 3, 'classic fields must not duplicate the limits array');
+  assert.equal(u.limits[2].label, 'Weekly · Opus');
+});
+
+test('normalizeUsage falls back to the classic fields and reads extra usage', () => {
+  const u = normalizeUsage({
+    five_hour: { utilization: 50, resets_at: 'x' },
+    seven_day: { utilization: 10, resets_at: 'y' },
+    seven_day_sonnet: { utilization: 4, resets_at: 'y' },
+    extra_usage: { is_enabled: true, used_credits: 1250, monthly_limit: 5000, utilization: 25, currency: 'USD', decimal_places: 2 },
+  });
+  assert.equal(u.session.percent, 50);
+  assert.equal(u.weekly.percent, 10);
+  assert.ok(u.limits.find((l) => l.label === 'Weekly · Sonnet'));
+  assert.deepEqual(u.extra, { used: 12.5, limit: 50, percent: 25, currency: 'USD' });
+});
+
+test('readCredentials returns the OAuth block or null', () => {
+  const dir = tmpDir('creds');
+  assert.equal(readCredentials(dir), null);
+  write(path.join(dir, '.credentials.json'), JSON.stringify({ claudeAiOauth: { accessToken: 'a', refreshToken: 'r', expiresAt: 1 } }));
+  assert.equal(readCredentials(dir).accessToken, 'a');
+  write(path.join(dir, '.credentials.json'), '{not json');
+  assert.equal(readCredentials(dir), null);
+});

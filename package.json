@@ -1,0 +1,82 @@
+{
+  "name": "tally",
+  "productName": "Tally",
+  "version": "1.0.0",
+  "description": "Desktop monitor for multiple Claude Code subscription accounts: plan detection, live session and weekly usage, shared chat history.",
+  "main": "src/main.js",
+  "private": true,
+  "license": "MIT",
+  "author": "iSixyyyy",
+  "homepage": "https://github.com/iSixyy/tally#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/iSixyy/tally.git"
+  },
+  "bugs": {
+    "url": "https://github.com/iSixyy/tally/issues"
+  },
+  "keywords": [
+    "claude",
+    "claude-code",
+    "usage",
+    "monitor",
+    "electron",
+    "windows"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "electron .",
+    "lint": "eslint .",
+    "test": "node --test \"test/**/*.test.js\"",
+    "check": "npm run lint && npm test",
+    "pack": "electron-builder --win --dir",
+    "dist": "electron-builder --win --publish never"
+  },
+  "build": {
+    "appId": "io.github.isixyy.tally",
+    "productName": "Tally",
+    "files": [
+      "src/**/*",
+      "package.json",
+      "LICENSE"
+    ],
+    "directories": {
+      "output": "dist"
+    },
+    "artifactName": "${productName}-${version}-${arch}-${target}.${ext}",
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "${productName}-Setup-${version}.${ext}"
+    },
+    "portable": {
+      "artifactName": "${productName}-${version}-portable.${ext}"
+    }
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "eslint": "^10.17.0",
+    "globals": "^17.15.1"
+  }
+}
