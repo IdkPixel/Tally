@@ -15,8 +15,7 @@ if (start >= 0) {
 }
 const install = [
   '### Download',
-  '- **Tally-Setup-' + tag + '.exe**: installer (Start Menu shortcut, uninstaller).',
-  '- **Tally-' + tag + '-portable.exe**: single file, no install.',
+  '- **Tally.exe**: a single file, nothing to install. To update, quit Tally and replace the file; your accounts and settings are kept.',
   '',
   'The builds are not code-signed yet, so Windows SmartScreen may warn on first launch. Choose **More info → Run anyway**. You can compare the file against `SHA256SUMS.txt`.',
 ].join('\n');

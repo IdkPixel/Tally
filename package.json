@@ -45,15 +45,12 @@
     "directories": {
       "output": "dist"
     },
-    "artifactName": "${productName}-${version}-${arch}-${target}.${ext}",
+    "compression": "store",
+    "electronLanguages": [
+      "en-US"
+    ],
     "win": {
       "target": [
-        {
-          "target": "nsis",
-          "arch": [
-            "x64"
-          ]
-        },
         {
           "target": "portable",
           "arch": [
@@ -62,14 +59,9 @@
         }
       ]
     },
-    "nsis": {
-      "oneClick": false,
-      "perMachine": false,
-      "allowToChangeInstallationDirectory": true,
-      "artifactName": "${productName}-Setup-${version}.${ext}"
-    },
     "portable": {
-      "artifactName": "${productName}-${version}-portable.${ext}"
+      "artifactName": "${productName}.${ext}",
+      "useZip": true
     }
   },
   "devDependencies": {

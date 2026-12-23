@@ -11,6 +11,7 @@ const { LocalUsage } = require('./core/localUsage');
 const { AccountMonitor } = require('./core/monitor');
 const api = require('./core/api');
 const projects = require('./core/projects');
+const { loginItem } = require('./core/loginItem');
 
 const captureArg = process.argv.find((a) => a.startsWith('--capture='));
 const CAPTURE = captureArg ? captureArg.slice('--capture='.length) : null;
@@ -358,7 +359,7 @@ function registerIpc() {
     if ('warnAt' in clean) clean.warnAt = Math.min(99, Math.max(10, Number(clean.warnAt) || 80));
     const s = store.updateSettings(clean);
     if ('launchAtLogin' in clean) {
-      app.setLoginItemSettings({ openAtLogin: !!s.launchAtLogin, args: ['--hidden'] });
+      app.setLoginItemSettings(loginItem(s.launchAtLogin));
     }
     if ('alwaysOnTop' in clean && win) win.setAlwaysOnTop(!!s.alwaysOnTop);
     if ('interval' in clean) for (const m of monitors.values()) m.schedule();
@@ -491,6 +492,8 @@ app.whenReady().then(() => {
   if (!gotLock) return;
   store = new Store(app.getPath('userData'));
   store.discover();
+  // Tally.exe may have been moved since it was registered.
+  if (app.isPackaged && store.settings.launchAtLogin) app.setLoginItemSettings(loginItem(true));
   registerIpc();
   createWindow();
   if (!CAPTURE) createTray();
