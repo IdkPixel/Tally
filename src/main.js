@@ -11,7 +11,7 @@ const { LocalUsage } = require('./core/localUsage');
 const { AccountMonitor } = require('./core/monitor');
 const api = require('./core/api');
 const projects = require('./core/projects');
-const { loginItem } = require('./core/loginItem');
+const { loginItem, needsRegistering } = require('./core/loginItem');
 
 const captureArg = process.argv.find((a) => a.startsWith('--capture='));
 const CAPTURE = captureArg ? captureArg.slice('--capture='.length) : null;
@@ -501,7 +501,9 @@ app.whenReady().then(() => {
   store = new Store(app.getPath('userData'));
   store.discover();
   // Tally.exe may have been moved since it was registered.
-  if (app.isPackaged && store.settings.launchAtLogin) app.setLoginItemSettings(loginItem(true));
+  if (app.isPackaged && store.settings.launchAtLogin && needsRegistering(app.getLoginItemSettings(loginItem(true)))) {
+    app.setLoginItemSettings(loginItem(true));
+  }
   registerIpc();
   createWindow();
   if (!CAPTURE) createTray();
