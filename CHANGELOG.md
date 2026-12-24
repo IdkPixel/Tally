@@ -8,6 +8,10 @@ All notable changes to Tally are listed here. The format follows [Keep a Changel
 - Each release now offers two downloads. The installer stays as before. There is also `Tally.exe`, a single file with nothing to install: it is not compressed, so it is bigger but opens in about a second. Both use the same accounts, settings and chats.
 - Emails are hidden: only the @ and the domain are shown, for example `••••••@gmail.com`. Click one to show it in full, and again to hide it. An email inside an organization name is hidden too.
 
+### Changed
+- Smoother app: the window only redraws what changed and pauses while hidden in the tray. Accounts that share chat history share one file watcher and one scan, statistics are cached, and big chat files are read in slices so the app no longer stutters while Claude Code is writing.
+- New onyx look: near-black surfaces with shaded-white accents, a monochrome logo and icon, and charts in white-to-gray shades. Accounts that still use a default color of the old theme move to the matching onyx tone once. Green, amber and red still mark usage levels.
+
 ### Fixed
 - "Launch at sign-in" now works with `Tally.exe`, also after moving it.
 - Chats over about 500 MB are now counted in the activity. They were skipped without a warning. Reading big chats also takes much less memory.

@@ -4,19 +4,67 @@
 
 const fs = require('fs');
 const path = require('path');
+const { EventEmitter } = require('events');
 const { StringDecoder } = require('string_decoder');
 
 const KEEP_MS = 8 * 24 * 3600 * 1000;
 const HOUR = 3600 * 1000;
-const READ_SIZE = 8 * 1024 * 1024; // chats can be hundreds of MB, more than fits in one text
+// Chats can be hundreds of MB, more than fits in one text, so they are read in slices.
+// Small slices also keep the main process responsive.
+const READ_SLICE = 4 * 1024 * 1024;
+const YIELD_EVERY = 256 * 1024; // characters parsed between yields to the event loop
+const WATCH_DEBOUNCE = 800;
+const FALLBACK_SCAN = 30 * 1000; // in case the watcher misses a change
 
-class LocalUsage {
+class LocalUsage extends EventEmitter {
   constructor(configDir) {
+    super();
     this.configDir = configDir;
     this.root = path.join(configDir, 'projects');
     this.files = new Map(); // path -> { offset, partial, decoder }
     this.records = new Map(); // dedupe key -> record
     this.lastActivity = 0;
+    this.version = 0; // bumps whenever records change; keys the stats cache
+    this.statsCache = new Map();
+    this.subscribers = 0;
+    this.watcher = null;
+  }
+
+  // One watcher and one fallback scan per chat folder, shared by every account that
+  // reads it (accounts with shared history point at the same folder).
+  subscribe(fn) {
+    this.on('scanned', fn);
+    if (++this.subscribers === 1) this.startWatching();
+    return () => {
+      this.off('scanned', fn);
+      if (--this.subscribers === 0) this.stopWatching();
+    };
+  }
+
+  startWatching() {
+    try {
+      fs.mkdirSync(this.root, { recursive: true });
+      this.watcher = fs.watch(this.root, { recursive: true }, (_e, file) => {
+        if (file && !String(file).endsWith('.jsonl')) return;
+        clearTimeout(this.debounce);
+        this.debounce = setTimeout(() => this.refresh(true), WATCH_DEBOUNCE);
+      });
+      this.watcher.on('error', () => {});
+    } catch { /* folder not accessible; the fallback scan still runs */ }
+    this.fallback = setInterval(() => this.refresh(false), FALLBACK_SCAN);
+  }
+
+  stopWatching() {
+    clearTimeout(this.debounce);
+    clearInterval(this.fallback);
+    if (this.watcher) try { this.watcher.close(); } catch { /* ignore */ }
+    this.watcher = null;
+  }
+
+  async refresh(fromWatch) {
+    const changed = await this.scan();
+    this.emit('scanned', { changed, fromWatch });
+    return changed;
   }
 
   listFiles(dir, out, cutoff, depth = 0) {
@@ -56,7 +104,8 @@ class LocalUsage {
       if (size > st.offset) changed = (await this.readChunk(p, st, size)) || changed;
       this.files.set(p, st);
     }
-    for (const [k, r] of this.records) if (r.t < cutoff) this.records.delete(k);
+    for (const [k, r] of this.records) if (r.t < cutoff) { this.records.delete(k); changed = true; }
+    if (changed) { this.version++; this.statsCache.clear(); }
     return changed;
   }
 
@@ -65,18 +114,19 @@ class LocalUsage {
     let changed = false;
     try {
       fh = await fs.promises.open(p, 'r');
-      const buf = Buffer.alloc(Math.min(READ_SIZE, size - st.offset));
+      const buf = Buffer.alloc(Math.min(READ_SLICE, size - st.offset));
+      let sinceYield = 0;
       while (st.offset < size) {
         const { bytesRead } = await fh.read(buf, 0, Math.min(buf.length, size - st.offset), st.offset);
         if (!bytesRead) break;
         st.offset += bytesRead;
+        // The decoder keeps a character that was split between two slices.
         const lines = (st.partial + st.decoder.write(buf.subarray(0, bytesRead))).split('\n');
         st.partial = lines.pop();
-        let sinceYield = 0;
         for (const line of lines) {
           if (this.ingest(line)) changed = true;
           sinceYield += line.length;
-          if (sinceYield > 1e6) { sinceYield = 0; await new Promise((r) => setImmediate(r)); }
+          if (sinceYield > YIELD_EVERY) { sinceYield = 0; await new Promise((r) => setImmediate(r)); }
         }
       }
     } catch { /* the rest is read in the next scan */ } finally {
@@ -120,9 +170,22 @@ class LocalUsage {
     acc.messages += 1;
   }
 
-  // sessionStart / weekStart come from the API reset times when known.
-  stats({ sessionStart, weekStart } = {}) {
+  // sessionStart / weekStart come from the API reset times when known. Cached until the
+  // records change or the minute turns, so accounts sharing this history reuse it.
+  // Treat the result as read-only.
+  stats(opts = {}) {
     const now = Date.now();
+    const key = [this.version, opts.sessionStart || 0, opts.weekStart || 0, Math.floor(now / 60000)].join('|');
+    let hit = this.statsCache.get(key);
+    if (!hit) {
+      if (this.statsCache.size > 16) this.statsCache.clear();
+      hit = this.computeStats(opts, now);
+      this.statsCache.set(key, hit);
+    }
+    return hit;
+  }
+
+  computeStats({ sessionStart, weekStart } = {}, now = Date.now()) {
     const sStart = sessionStart || now - 5 * HOUR;
     const wStart = weekStart || now - 7 * 24 * HOUR;
     const session = LocalUsage.empty();
