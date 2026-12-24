@@ -451,15 +451,22 @@ function renderSessions(full) {
 
 const copyLine = (s, what, text) => `<span class="sess-line"><span class="path">${E(text)}</span><button class="icon-btn sess-copy" title="Copy ${what}" data-act="${what === 'folder' ? 'sesscopyfolder' : 'sesscopycommand'}" data-id="${s.id}">${ICONS.copy}</button></span>`;
 
+// Whose chat it is. A copy says so, also when its original is gone.
+function ownerTag(s) {
+  const a = acc(s.ownerId);
+  const text = [s.copyOf ? 'Copy' : '', a ? a.label : ''].filter(Boolean).join(' · ');
+  return text ? `<em class="sess-owner"${a ? ` style="--c:${E(a.color)}"` : ''}>${E(text)}</em>` : '';
+}
+
 function sessionRow(s) {
   const by = s.open && acc(s.open.accountId);
   const right = s.open
     ? `<span class="badge live"><i class="dot-live"></i>${by ? E(by.label) : 'Open'}${s.open.status === 'busy' ? ' · working' : ''}</span>`
     : s.folderExists ? `<button class="btn" data-act="sesscontinue" data-id="${s.id}">${ICONS.terminal}Continue</button>`
       : '<span class="hint" style="margin:0">Folder not found</span>';
-  return `<div class="sess-row">
+  return `<div class="sess-row ${s.isCopy ? 'copy' : ''}">
     <span class="fi">${ICONS.chat}</span>
-    <div class="fm"><b><span class="sess-title">${E(sessionTitle(s))}</span><button class="icon-btn sess-edit" title="Rename" data-act="sessrename" data-id="${s.id}">${ICONS.edit}</button></b>${copyLine(s, 'folder', s.folder)}${copyLine(s, 'command', s.command)}</div>
+    <div class="fm"><b><span class="sess-title">${E(sessionTitle(s))}</span>${ownerTag(s)}<button class="icon-btn sess-edit" title="Rename" data-act="sessrename" data-id="${s.id}">${ICONS.edit}</button></b>${copyLine(s, 'folder', s.folder)}${copyLine(s, 'command', s.command)}</div>
     <span class="fs">${Fmt.ago(s.lastUsed)}<br/>${Fmt.bytes(s.size)}</span>
     <div class="sess-go">${right}</div>
   </div>`;
@@ -492,11 +499,17 @@ function renderSessionList() {
   if (!sess.list) { setHTML(el, '<div class="panel"><div class="hint" style="margin:0">Loading chats…</div></div>'); return; }
   const q = sess.filter.trim().toLowerCase();
   const list = filteredSessions();
-  const open = list.filter((s) => s.open);
-  const rest = list.filter((s) => !s.open);
-  const shown = sess.all || q ? rest : rest.slice(0, SESSIONS_SHOWN);
+  const all = Fmt.withCopies(list);
+  // A chat and its copies stay together, so they are all listed as open if one of them is.
+  const groups = [];
+  for (const s of all) if (s.isCopy) groups[groups.length - 1].push(s); else groups.push([s]);
+  const open = groups.filter((g) => g.some((s) => s.open)).flat();
+  const rest = groups.filter((g) => !g.some((s) => s.open)).flat();
+  let cut = sess.all || q ? rest.length : SESSIONS_SHOWN;
+  while (cut < rest.length && rest[cut].isCopy) cut++;
+  const shown = rest.slice(0, cut);
   const more = rest.length - shown.length;
-  setHTML(el, `${open.length ? `<div class="panel"><h3>Open now <span>${open.length}</span></h3>${open.map(sessionRow).join('')}</div>` : ''}
+  setHTML(el, `${open.length ? `<div class="panel"><h3>Open now <span>${open.filter((s) => s.open).length}</span></h3>${open.map(sessionRow).join('')}</div>` : ''}
     <div class="panel"><h3>Recent <span>${rest.length}</span></h3>${shown.map(sessionRow).join('') || `<div class="hint" style="margin:0">${q ? 'No chat matches.' : 'No saved chats yet.'}</div>`}
       ${more ? `<div style="text-align:center;margin-top:12px"><button class="btn" data-act="sessall">Show ${more} more</button></div>` : ''}</div>`);
 }
@@ -509,15 +522,18 @@ function openSessionModal(id) {
   const m = $('#modal');
   const close = () => { m.hidden = true; m.innerHTML = ''; m.onclick = null; m.ondblclick = null; };
   const list = Fmt.byHeadroom(state.accounts.filter((a) => s.accountIds.includes(a.id)));
+  const owner = acc(s.ownerId);
   m.ondblclick = null;
   m.innerHTML = `<div class="modal"><h2>Continue “${E(sessionTitle(s))}”</h2>
     <p>Choose the account to continue with. It opens in <span class="path">${E(s.folder)}</span></p>
     <div class="folder-list">${list.map((a) => {
       const left = Fmt.headroom(a.usage);
+      const tag = !owner ? '' : a.id === owner.id ? '<em>This chat</em>' : '<em class="warn">Makes a copy</em>';
       return `<button class="folder-row" data-acc="${a.id}" ${a.status === 'signed_out' ? 'disabled' : ''}>${avatar(a, 32)}
-        <span class="fm"><b>${E(a.label)}</b><span>${E(a.profile && a.profile.plan ? a.profile.plan.name : '')}</span></span>
+        <span class="fm"><b>${E(a.label)}${tag}</b><span>${E(a.profile && a.profile.plan ? a.profile.plan.name : '')}</span></span>
         <span class="fs">${SIGN_IN[a.status] ? SIGN_IN[a.status] : left == null ? 'No limit data' : `<b>${Fmt.pct(Math.max(0, left))}%</b> left`}</span></button>`;
     }).join('')}</div>
+    ${owner && list.length > 1 ? `<div class="hint" style="margin:14px 0 0">This chat belongs to <b>${E(owner.label)}</b>. If you write in it with another account, Claude Code continues in a copy, and the new messages are only saved there.</div>` : ''}
     <div class="hint" style="margin:14px 0 0">This chat takes ${Fmt.bytes(s.size)}. Continuing a long chat uses more of the account's limit, because Claude reads it again.</div>
     <div class="modal-actions"><button class="btn" data-act="mclose">Cancel</button></div></div>`;
   m.hidden = false;
@@ -537,7 +553,7 @@ function openRenameModal(id) {
   const close = () => { m.hidden = true; m.innerHTML = ''; m.onclick = null; m.ondblclick = null; };
   m.ondblclick = null;
   m.innerHTML = `<div class="modal"><h2>Rename session</h2><p>The name is only used in Tally. Leave it empty to use the chat's own title.</p>
-    <div class="field"><input class="input" id="sessName" maxlength="80" value="${E(s.name || '')}" placeholder="${E(s.title || folderName(s.folder))}"/></div>
+    <div class="field"><input class="input" id="sessName" maxlength="80" value="${E(s.inherited ? '' : s.name || '')}" placeholder="${E(s.inherited ? s.name : s.title || folderName(s.folder))}"/></div>
     <div class="modal-actions"><button class="btn" data-act="mclose">Cancel</button><button class="btn primary" id="fgo">Save</button></div></div>`;
   m.hidden = false;
   $('#sessName').select();

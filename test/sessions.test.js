@@ -3,7 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
-const { listSessions, processStarts, exportText } = require('../src/core/sessions');
+const { listSessions, nameSessions, processStarts, exportText } = require('../src/core/sessions');
 const { Store } = require('../src/core/store');
 const { tmpDir, write, line } = require('./helpers');
 
@@ -134,4 +134,31 @@ test('a leftover file whose pid now belongs to another program does not block th
 test('reads when a process started', { skip: process.platform !== 'win32' }, async () => {
   const at = (await processStarts([process.pid])).get(process.pid);
   assert.ok(Math.abs(at - (Date.now() - process.uptime() * 1000)) < 5000);
+});
+
+test('says which account a chat belongs to and which chat it was copied from', async () => {
+  const { work, main, second, chat } = setup();
+  const owner = (n) => row({ type: 'session-owner', accountUuid: uuid(n) });
+  write(path.join(main.configDir, '.claude.json'), JSON.stringify({ oauthAccount: { accountUuid: uuid(91) } }));
+  write(path.join(second.configDir, '.claude.json'), JSON.stringify({ oauthAccount: { accountUuid: uuid(92) } }));
+  fs.mkdirSync(path.join(main.configDir, 'projects'), { recursive: true });
+  fs.symlinkSync(path.join(main.configDir, 'projects'), path.join(second.configDir, 'projects'), 'junction');
+  chat(1, owner(91) + line({ id: 'a', cwd: work }), { age: 2000 });
+  chat(2, owner(92) + row({ ...JSON.parse(line({ id: 'a', cwd: work })), forkedFrom: { sessionId: uuid(1), messageUuid: 'm' } }), { age: 1000 });
+  chat(3, owner(99) + line({ id: 'c', cwd: work }));
+  const list = await listSessions([main, second]);
+  assert.deepEqual(list.map((s) => [s.id, s.ownerId, s.copyOf]), [[uuid(3), null, null], [uuid(2), 'second', uuid(1)], [uuid(1), 'main', null]]);
+  assert.ok(!JSON.stringify(list).includes(uuid(92)), 'the account identifier stays in the core');
+});
+
+test('a copy takes the name of its original unless it has its own', () => {
+  const s = (n, extra) => ({ id: uuid(n), title: null, copyOf: null, ...extra });
+  const list = [s(1, { title: 'Auto' }), s(2, { copyOf: uuid(1), title: 'Long text (Branch)' }), s(3, { copyOf: uuid(2) }), s(4, { copyOf: uuid(1) }), s(5, { copyOf: uuid(8), title: 'Lost original' })];
+  const names = nameSessions(list, { [uuid(1)]: 'Shop', [uuid(4)]: 'Mine' }).map((x) => [x.name, x.inherited]);
+  assert.deepEqual(names, [['Shop', false], ['Shop', true], ['Shop', true], ['Mine', false], [null, false]]);
+  assert.equal(nameSessions(list, {})[1].name, 'Auto');
+});
+
+test('the export marks copies with their account', () => {
+  assert.match(exportText([{ id: uuid(2), name: 'Shop', copyOf: uuid(1), owner: 'Work', folder: 'D:\\Shop', folderExists: true }]), /^Shop \(copy, Work\)\r\n/);
 });

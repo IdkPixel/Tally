@@ -36,3 +36,10 @@ test('accounts to continue with: most left first, the ones that need a sign-in l
   const list = [acc('out', 'signed_out', 3), acc('expired', 'expired', 1), acc('busy', 'ok', 80), acc('new', 'loading'), acc('free', 'ok', 10)];
   assert.equal(Fmt.byHeadroom(list).map((a) => a.id).join(), 'free,busy,new,expired,out');
 });
+
+test('copies of a chat are listed right after it, at the place of the newest one', () => {
+  const s = (id, copyOf) => ({ id, copyOf: copyOf || null });
+  const list = [s('copy2', 'copy1'), s('x'), s('copy1', 'orig'), s('lost', 'gone'), s('orig'), s('loopA', 'loopB'), s('loopB', 'loopA')];
+  const order = Fmt.withCopies(list).map((r) => (r.isCopy ? '-' : '') + r.id).join();
+  assert.equal(order, 'orig,-copy2,-copy1,x,lost,loopA,loopB');
+});

@@ -464,8 +464,8 @@ function registerIpc() {
     openTerminal(acc, 'claude' + flag, folder);
     return { ok: true };
   });
-  const namedSessions = async () => (await sessions.listSessions(store.accounts))
-    .map((s) => ({ ...s, name: store.sessionNames[s.id] || null }));
+  const namedSessions = async () => sessions.nameSessions(await sessions.listSessions(store.accounts), store.sessionNames)
+    .map((s) => ({ ...s, owner: (store.find(s.ownerId) || {}).label || null }));
 
   // configDir: only for chats that the default account can't open, where the command alone is not enough.
   const configDirFor = (s) => {

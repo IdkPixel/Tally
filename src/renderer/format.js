@@ -53,6 +53,27 @@ const Fmt = {
     const rank = (a) => (a.status === 'signed_out' ? -3 : a.status === 'expired' ? -2 : this.headroom(a.usage) ?? -1);
     return [...accounts].sort((a, b) => rank(b) - rank(a));
   },
+  // Puts the copies of a chat right after it, where the most recent of them would be.
+  withCopies(list) {
+    const byId = new Map(list.map((s) => [s.id, s]));
+    const rootOf = (s) => {
+      const visited = new Set();
+      let r = s;
+      while (byId.has(r.copyOf)) {
+        if (visited.has(r.id)) return s;
+        visited.add(r.id);
+        r = byId.get(r.copyOf);
+      }
+      return r;
+    };
+    const groups = new Map();
+    for (const s of list) {
+      const root = rootOf(s);
+      if (!groups.has(root.id)) groups.set(root.id, []);
+      if (s !== root) groups.get(root.id).push({ ...s, isCopy: true });
+    }
+    return [...groups].flatMap(([id, copies]) => [{ ...byId.get(id), isCopy: false }, ...copies]);
+  },
   ago(ts) {
     if (!ts) return 'never';
     const s = Math.max(0, Math.round((Date.now() - ts) / 1000));

@@ -5,7 +5,8 @@
 const fs = require('fs');
 const path = require('path');
 const { execFile } = require('child_process');
-const { encodeProjectPath, isDir } = require('./projects');
+const { encodeProjectPath, isDir, claudeJsonPath } = require('./projects');
+const { isDefaultDir } = require('./store');
 const { real } = require('./sharing');
 
 const SESSION_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -33,6 +34,8 @@ function describe(file, size) {
   let folder = null;
   let custom = null;
   let auto = null;
+  let ownerUuid = null;
+  let copyOf = null;
   const projectDir = path.basename(path.dirname(file)).toLowerCase();
   for (const text of readEnds(file, size).split('\n')) {
     let m;
@@ -41,10 +44,13 @@ function describe(file, size) {
     if (String(m.entrypoint || '').startsWith('sdk')) return null; // run by a program
     if (m.type === 'custom-title') custom = m.customTitle || custom;
     if (m.type === 'ai-title') auto = m.aiTitle || auto;
+    if (m.type === 'session-owner') ownerUuid = m.accountUuid || ownerUuid;
+    // Writing in a chat of another account makes Claude Code continue in a copy.
+    if (!copyOf && m.forkedFrom && SESSION_ID.test(m.forkedFrom.sessionId)) copyOf = m.forkedFrom.sessionId;
     // A chat can visit other folders; it can only be resumed from the one it is stored under.
     if (typeof m.cwd === 'string' && (!folder || encodeProjectPath(m.cwd).toLowerCase() === projectDir)) folder = m.cwd;
   }
-  return folder ? { folder: path.resolve(folder), title: custom || auto || null } : null;
+  return folder ? { folder: path.resolve(folder), title: custom || auto || null, ownerUuid, copyOf } : null;
 }
 
 function isRunning(pid) {
@@ -103,6 +109,20 @@ async function openSessions(accounts, { startsOf = processStarts, fresh = false 
   return open;
 }
 
+const signedIn = new Map(); // file -> { mtime, uuid }
+
+function accountUuid(acc) {
+  const file = claudeJsonPath(acc.configDir, isDefaultDir(acc.configDir));
+  try {
+    const mtime = fs.statSync(file).mtimeMs;
+    if (!signedIn.has(file) || signedIn.get(file).mtime !== mtime) {
+      const { oauthAccount } = JSON.parse(fs.readFileSync(file, 'utf8'));
+      signedIn.set(file, { mtime, uuid: (oauthAccount && oauthAccount.accountUuid) || null });
+    }
+  } catch { /* missing or being written: keep what is known */ }
+  return signedIn.has(file) ? signedIn.get(file).uuid : null;
+}
+
 async function listSessions(accounts, options) {
   const roots = new Map(); // real projects folder -> ids of the accounts that use it
   for (const acc of accounts) {
@@ -112,6 +132,7 @@ async function listSessions(accounts, options) {
     roots.get(root).push(acc.id);
   }
   const open = await openSessions(accounts, options);
+  const owners = new Map(accounts.map((a) => [accountUuid(a), a.id]));
   const seen = new Set();
   const out = [];
   for (const [root, accountIds] of roots) {
@@ -134,13 +155,31 @@ async function listSessions(accounts, options) {
           }
           seen.add(file);
           if (!hit.info) continue;
-          out.push({ id, ...hit.info, folderExists: isDir(hit.info.folder), size: st.size, lastUsed: st.mtimeMs, accountIds, open: open.get(id) || null });
+          const { ownerUuid, ...info } = hit.info;
+          out.push({ id, ...info, ownerId: (ownerUuid && owners.get(ownerUuid)) || null, folderExists: isDir(info.folder), size: st.size, lastUsed: st.mtimeMs, accountIds, open: open.get(id) || null });
         } catch { /* vanished */ }
       }
     }
   }
   for (const file of cache.keys()) if (!seen.has(file)) cache.delete(file);
   return out.sort((a, b) => b.lastUsed - a.lastUsed);
+}
+
+// Adds the names given in Tally. A copy uses the name of its original until it gets its own.
+function nameSessions(list, names) {
+  const byId = new Map(list.map((s) => [s.id, s]));
+  return list.map((s) => {
+    if (names[s.id]) return { ...s, name: names[s.id], inherited: false };
+    const visited = new Set([s.id]);
+    let from = byId.get(s.copyOf);
+    while (from && !visited.has(from.id)) {
+      if (names[from.id]) return { ...s, name: names[from.id], inherited: true };
+      visited.add(from.id);
+      if (!byId.has(from.copyOf)) return { ...s, name: from.title, inherited: !!from.title };
+      from = byId.get(from.copyOf);
+    }
+    return { ...s, name: null, inherited: false };
+  });
 }
 
 const resumeCommand = (id) => 'claude --resume ' + id;
@@ -150,11 +189,11 @@ function exportText(list) {
   const named = list.filter((s) => s.name);
   const rest = list.filter((s) => !s.name);
   return [...named, ...rest].map((s) => [
-    String(s.name || s.title || 'Untitled').replace(/\s+/g, ' ').trim(),
+    String(s.name || s.title || 'Untitled').replace(/\s+/g, ' ').trim() + (s.copyOf ? ` (copy${s.owner ? ', ' + s.owner : ''})` : ''),
     s.folder + (s.folderExists ? '' : ' (folder not found)'),
     resumeCommand(s.id),
     '',
   ].join('\r\n')).join('\r\n');
 }
 
-module.exports = { listSessions, processStarts, resumeCommand, exportText };
+module.exports = { listSessions, nameSessions, processStarts, resumeCommand, exportText };
