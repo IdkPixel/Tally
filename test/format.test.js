@@ -53,3 +53,9 @@ test('once the account is not in Tally, the copy takes the place of its original
   assert.equal(layout([chat('copy', 'orig', gone), chat('orig')]), 'orig -copy', 'a copy that was not continued stays');
   assert.equal(layout([chat('copy', 'orig'), chat('orig', null, { ownerGone: true, open: {} })]), 'orig -copy', 'an open chat stays');
 });
+
+test('sizes are rounded to the next unit', () => {
+  assert.equal(Fmt.bytes(999.7e6), '1.0 GB');
+  assert.equal(Fmt.bytes(999.7e3), '1 MB');
+  assert.equal(Fmt.bytes(850e3), '850 KB');
+});

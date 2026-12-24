@@ -7,12 +7,12 @@ const os = require('os');
 const { spawn } = require('child_process');
 const { Store, isDefaultDir, newManagedDir, DEFAULT_DIR } = require('./core/store');
 const sharing = require('./core/sharing');
+const sessions = require('./core/sessions');
 const { LocalUsage } = require('./core/localUsage');
 const { AccountMonitor } = require('./core/monitor');
 const api = require('./core/api');
 const projects = require('./core/projects');
 const { loginItem } = require('./core/loginItem');
-const sessions = require('./core/sessions');
 
 const captureArg = process.argv.find((a) => a.startsWith('--capture='));
 const CAPTURE = captureArg ? captureArg.slice('--capture='.length) : null;

@@ -538,6 +538,7 @@ function openSessionModal(id) {
   const close = () => { m.hidden = true; m.innerHTML = ''; m.onclick = null; m.ondblclick = null; };
   const list = Fmt.byHeadroom(state.accounts.filter((a) => s.accountIds.includes(a.id)));
   const owner = acc(s.ownerId);
+  let opening = false; // checking the chat takes a moment, and a double click must not open it twice
   m.ondblclick = null;
   m.innerHTML = `<div class="modal"><h2>Continue “${E(sessionTitle(s))}”</h2>
     <p>Choose the account to continue with. It opens in <span class="path">${E(s.folder)}</span></p>
@@ -555,8 +556,10 @@ function openSessionModal(id) {
   m.onclick = async (e) => {
     if (e.target === m || e.target.closest('[data-act="mclose"]')) { close(); return; }
     const row = e.target.closest('[data-acc]');
-    if (!row) return;
+    if (!row || opening) return;
+    opening = true;
     const r = await tally.openSession(s.id, row.dataset.acc);
+    opening = false;
     if (r && r.ok) { close(); toast(`Opening “${sessionTitle(s)}”…`); setTimeout(loadSessions, 4000); } else { toast((r && r.error) || 'Could not open terminal', 4000); loadSessions(); }
   };
 }

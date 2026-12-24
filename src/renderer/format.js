@@ -16,8 +16,8 @@ const Fmt = {
     return String(Math.round(n));
   },
   bytes(n) {
-    if (n >= 1e9) return (n / 1e9).toFixed(1) + ' GB';
-    if (n >= 1e6) return Math.round(n / 1e6) + ' MB';
+    if (n >= 999.5e6) return (n / 1e9).toFixed(1) + ' GB';
+    if (n >= 999.5e3) return Math.round(n / 1e6) + ' MB';
     return Math.max(1, Math.round(n / 1e3)) + ' KB';
   },
   pct(n) {
