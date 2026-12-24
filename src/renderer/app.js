@@ -425,7 +425,7 @@ function renderSettings() {
   main._html = null;
   main.innerHTML = `<div class="page-head"><div><h1>Settings</h1><p>Tally ${E(state.version || '')} · everything stays on this computer.</p></div></div>
     <div class="panel settings ${ANIM}">
-      <div class="set-row"><div class="l"><b>Refresh interval</b><span>How often each account's limits are fetched. Live activity triggers extra refreshes automatically.</span></div>${seg('interval', [[30, '30s'], [60, '1m'], [120, '2m'], [300, '5m']])}</div>
+      <div class="set-row"><div class="l"><b>Refresh interval</b><span>How often each account's limits are fetched. Live activity triggers extra refreshes automatically.</span></div>${seg('interval', [[300, '5m'], [600, '10m'], [900, '15m']])}</div>
       <div class="set-row"><div class="l"><b>Usage alerts</b><span>Desktop notification when a limit crosses the threshold, 95% and 100%.</span></div>${toggle('notify')}</div>
       <div class="set-row"><div class="l"><b>Alert threshold</b><span>First warning level.</span></div>${seg('warnAt', [[70, '70%'], [80, '80%'], [90, '90%']])}</div>
       <div class="set-row"><div class="l"><b>Renew expired sessions</b><span>When an account's access token has expired, renew it and save it back so Claude Code keeps working.</span></div>${toggle('autoRefreshTokens')}</div>
@@ -673,7 +673,9 @@ function render(full) {
 
 function updateLive() {
   const pill = $('#livePill');
-  const last = Math.max(0, ...state.accounts.map((a) => (a.usage && a.usage.fetchedAt) || 0));
+  // The oldest data on screen, so one fresh account doesn't make the others look fresh.
+  const times = state.accounts.map((a) => a.usage && a.usage.fetchedAt).filter(Boolean);
+  const last = times.length ? Math.min(...times) : 0;
   const okCount = state.accounts.filter((a) => a.status === 'ok').length;
   const retrying = state.accounts.some((a) => a.status === 'error' && a.usage);
   pill.classList.toggle('on', okCount > 0 && !retrying);

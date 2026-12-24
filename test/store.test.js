@@ -29,9 +29,9 @@ test('discovers signed-in Claude Code folders and remembers removals', () => {
 test('persists settings and creates unique managed folders', () => {
   const ud = tmpDir('userdata2');
   const s1 = new Store(ud);
-  s1.updateSettings({ interval: 120 });
+  s1.updateSettings({ interval: 600 });
   s1.flush();
-  assert.equal(new Store(ud).settings.interval, 120);
+  assert.equal(new Store(ud).settings.interval, 600);
   assert.equal(new Store(ud).settings.shareHistory, true);
   const a = newManagedDir('My Client');
   const b = newManagedDir('My Client');

@@ -5,7 +5,7 @@ const path = require('path');
 const fs = require('fs');
 const os = require('os');
 const { spawn } = require('child_process');
-const { Store, isDefaultDir, newManagedDir, DEFAULT_DIR } = require('./core/store');
+const { Store, clampInterval, isDefaultDir, newManagedDir, DEFAULT_DIR } = require('./core/store');
 const sharing = require('./core/sharing');
 const { LocalUsage } = require('./core/localUsage');
 const { AccountMonitor } = require('./core/monitor');
@@ -355,7 +355,7 @@ function registerIpc() {
     const allowed = ['interval', 'autoRefreshTokens', 'notify', 'warnAt', 'closeToTray', 'launchAtLogin', 'terminal', 'alwaysOnTop'];
     const clean = {};
     for (const k of allowed) if (k in patch) clean[k] = patch[k];
-    if ('interval' in clean) clean.interval = Math.min(600, Math.max(30, Number(clean.interval) || 60));
+    if ('interval' in clean) clean.interval = clampInterval(clean.interval);
     if ('warnAt' in clean) clean.warnAt = Math.min(99, Math.max(10, Number(clean.warnAt) || 80));
     const s = store.updateSettings(clean);
     if ('launchAtLogin' in clean) {

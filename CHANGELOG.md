@@ -8,12 +8,17 @@ All notable changes to Tally are listed here. The format follows [Keep a Changel
 - Each release now offers two downloads. The installer stays as before. There is also `Tally.exe`, a single file with nothing to install: it is not compressed, so it is bigger but opens in about a second. Both use the same accounts, settings and chats.
 - Emails are hidden: only the @ and the domain are shown, for example `••••••@gmail.com`. Click one to show it in full, and again to hide it. An email inside an organization name is hidden too.
 
+### Changed
+- Limits are checked every 5 minutes by default, or every 10 or 15. The 30-second, 1-minute and 2-minute options are gone because Anthropic refuses accounts that ask that often. A saved shorter setting becomes 5 minutes. Local token counts are still live.
+
 ### Fixed
 - "Launch at sign-in" now works with `Tally.exe`, also after moving it.
 - Renewing an expired token no longer overwrites the credentials if you signed in or out of that account in the meantime.
 - Linking an account to the shared history no longer deletes a clashing file that has the same size but different content. It now goes to the backup folder like any other clash.
 - Removing an account or changing shared history while its usage was being fetched no longer leaves a hidden monitor polling in the background.
 - Weekly limits for a single model or surface now show its name instead of `[object Object]`.
+- Accounts no longer get stuck on "Usage service asked to slow down". When Anthropic refuses a check, Tally waits longer each time (10 to 30 minutes) and says when it will try again. Restarting Tally or pressing refresh no longer cuts the wait short.
+- "Updated" now shows the age of the oldest data on screen.
 
 ## [1.0.0] - 2026-12-23
 
