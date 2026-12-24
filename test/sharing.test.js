@@ -62,3 +62,26 @@ test('refuses nested folders and treats the hub as already shared', () => {
   assert.throws(() => sharing.enable(path.dirname(hub), hub), /nested/);
   assert.equal(sharing.status(hub, hub).hub, true);
 });
+
+test('clashing files of the same size but different content are backed up, not deleted', () => {
+  const { hub, acc } = setup();
+  const rel = path.join('projects', 'D--Work', 'memory', 'MEMORY.md');
+  write(path.join(hub, rel), 'port 3000');
+  write(path.join(acc, rel), 'port 8080');
+  fs.utimesSync(path.join(hub, rel), new Date(Date.now() - 60000), new Date(Date.now() - 60000));
+  const st = sharing.enable(acc, hub);
+  assert.equal(st.conflicts, 1);
+  assert.equal(fs.readFileSync(path.join(hub, rel), 'utf8'), 'port 8080');
+  assert.equal(fs.readFileSync(path.join(st.backup, rel), 'utf8'), 'port 3000');
+});
+
+test('identical files are merged without creating a backup', () => {
+  const { hub, acc } = setup();
+  const rel = path.join('projects', 'D--Work', 'same.jsonl');
+  write(path.join(hub, rel), 'same content');
+  write(path.join(acc, rel), 'same content');
+  const st = sharing.enable(acc, hub);
+  assert.equal(st.same, 1);
+  assert.equal(st.backup, null);
+  assert.equal(fs.readFileSync(path.join(hub, rel), 'utf8'), 'same content');
+});
