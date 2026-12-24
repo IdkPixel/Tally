@@ -4,6 +4,10 @@ const Fmt = {
   esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   },
+  // Hides the name of any email in a text; the @ and the domain stay.
+  maskEmail(s) {
+    return String(s == null ? '' : s).replace(/[^\s@]+(?=@[^\s@]+\.[^\s@])/g, '••••••');
+  },
   tokens(n) {
     if (n == null) return '–';
     if (n >= 1e9) return (n / 1e9).toFixed(2) + 'B';
