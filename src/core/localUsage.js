@@ -4,15 +4,17 @@
 
 const fs = require('fs');
 const path = require('path');
+const { StringDecoder } = require('string_decoder');
 
 const KEEP_MS = 8 * 24 * 3600 * 1000;
 const HOUR = 3600 * 1000;
+const READ_SIZE = 8 * 1024 * 1024; // chats can be hundreds of MB, more than fits in one text
 
 class LocalUsage {
   constructor(configDir) {
     this.configDir = configDir;
     this.root = path.join(configDir, 'projects');
-    this.files = new Map(); // path -> { offset, partial }
+    this.files = new Map(); // path -> { offset, partial, decoder }
     this.records = new Map(); // dedupe key -> record
     this.lastActivity = 0;
   }
@@ -50,7 +52,7 @@ class LocalUsage {
     let changed = false;
     for (const { p, size } of files) {
       let st = this.files.get(p);
-      if (!st || size < st.offset) st = { offset: 0, partial: '' };
+      if (!st || size < st.offset) st = { offset: 0, partial: '', decoder: new StringDecoder('utf8') };
       if (size > st.offset) changed = (await this.readChunk(p, st, size)) || changed;
       this.files.set(p, st);
     }
@@ -60,27 +62,27 @@ class LocalUsage {
 
   async readChunk(p, st, size) {
     let fh;
+    let changed = false;
     try {
       fh = await fs.promises.open(p, 'r');
-      const len = size - st.offset;
-      const buf = Buffer.alloc(len);
-      const { bytesRead } = await fh.read(buf, 0, len, st.offset);
-      st.offset += bytesRead;
-      const lines = (st.partial + buf.toString('utf8', 0, bytesRead)).split('\n');
-      st.partial = lines.pop() || '';
-      let changed = false;
-      let sinceYield = 0;
-      for (const line of lines) {
-        if (this.ingest(line)) changed = true;
-        sinceYield += line.length;
-        if (sinceYield > 1e6) { sinceYield = 0; await new Promise((r) => setImmediate(r)); }
+      const buf = Buffer.alloc(Math.min(READ_SIZE, size - st.offset));
+      while (st.offset < size) {
+        const { bytesRead } = await fh.read(buf, 0, Math.min(buf.length, size - st.offset), st.offset);
+        if (!bytesRead) break;
+        st.offset += bytesRead;
+        const lines = (st.partial + st.decoder.write(buf.subarray(0, bytesRead))).split('\n');
+        st.partial = lines.pop();
+        let sinceYield = 0;
+        for (const line of lines) {
+          if (this.ingest(line)) changed = true;
+          sinceYield += line.length;
+          if (sinceYield > 1e6) { sinceYield = 0; await new Promise((r) => setImmediate(r)); }
+        }
       }
-      return changed;
-    } catch {
-      return false;
-    } finally {
+    } catch { /* the rest is read in the next scan */ } finally {
       if (fh) await fh.close().catch(() => {});
     }
+    return changed;
   }
 
   ingest(line) {
@@ -132,7 +134,8 @@ class LocalUsage {
     // 7 daily buckets ending today
     const days = [];
     for (let i = 6; i >= 0; i--) {
-      const d = new Date(startOfToday.getTime() - i * 24 * HOUR);
+      const d = new Date(startOfToday);
+      d.setDate(d.getDate() - i); // not 24 hours each: days change length with daylight saving
       days.push({ date: localDate(d), start: d.getTime(), ...LocalUsage.empty() });
     }
     // 24 hourly buckets for the sparkline

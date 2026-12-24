@@ -57,3 +57,23 @@ test('respects session and week window starts and ignores old records', async ()
   assert.equal(s.session.messages, 1);
   assert.equal(s.week.messages, 2);
 });
+
+test('a big chat is read in parts, because one text cannot hold more than about 500 MB', async (t) => {
+  const dir = tmpDir('big');
+  const f = path.join(dir, 'projects', 'p', 's.jsonl');
+  const filler = JSON.stringify({ type: 'user', message: { content: 'ñ'.repeat(1000 * 1000) } }) + '\n';
+  write(f, Array.from({ length: 12 }, (_, i) => filler + line({ id: 'n' + i })).join(''));
+  const { size } = fs.statSync(f);
+  const open = fs.promises.open;
+  let largest = 0;
+  t.mock.method(fs.promises, 'open', async (...args) => {
+    const fh = await open(...args);
+    const read = fh.read.bind(fh);
+    fh.read = (buf, at, length, from) => { largest = Math.max(largest, length); return read(buf, at, length, from); };
+    return fh;
+  });
+  const L = new LocalUsage(dir);
+  await L.scan();
+  assert.equal(L.records.size, 12);
+  assert.ok(largest < size / 2, `read ${largest} of ${size} bytes at once`);
+});

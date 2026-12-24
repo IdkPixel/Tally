@@ -10,6 +10,8 @@ All notable changes to Tally are listed here. The format follows [Keep a Changel
 
 ### Fixed
 - "Launch at sign-in" now works with `Tally.exe`, also after moving it.
+- Chats over about 500 MB are now counted in the activity. They were skipped without a warning. Reading big chats also takes much less memory.
+- The 7-day chart no longer skips a day after the clocks change.
 - Renewing an expired token no longer overwrites the credentials if you signed in or out of that account in the meantime.
 - Linking an account to the shared history no longer deletes a clashing file that has the same size but different content. It now goes to the backup folder like any other clash.
 - Removing an account or changing shared history while its usage was being fetched no longer leaves a hidden monitor polling in the background.
