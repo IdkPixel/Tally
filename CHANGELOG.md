@@ -18,6 +18,7 @@ All notable changes to Tally are listed here. The format follows [Keep a Changel
 - Linking an account to the shared history no longer deletes a clashing file that has the same size but different content. It now goes to the backup folder like any other clash.
 - Removing an account or changing shared history while its usage was being fetched no longer leaves a hidden monitor polling in the background.
 - Weekly limits for a single model or surface now show its name instead of `[object Object]`.
+- Dialogs no longer cover the title bar, so the minimize, maximize and close buttons stay visible and usable. "Open Claude Code" also fits in the smallest window.
 
 ## [1.0.0] - 2026-12-23
 
