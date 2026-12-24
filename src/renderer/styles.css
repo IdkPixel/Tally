@@ -294,12 +294,12 @@ textarea.input { resize: vertical; min-height: 64px; }
 
 /* ---------- modal ---------- */
 .modal-backdrop {
-  position: fixed; inset: 0; z-index: 50; background: rgba(5,5,8,0.6); backdrop-filter: blur(8px);
+  position: fixed; inset: 48px 0 0; z-index: 50; background: rgba(5,5,8,0.6); backdrop-filter: blur(8px); /* below the title bar */
   display: grid; place-items: center; animation: fade 0.15s;
 }
 .modal-backdrop[hidden] { display: none; }
 .modal {
-  width: min(560px, 92vw); border-radius: 24px; background: #15151d; border: 1px solid var(--border-strong); padding: 24px;
+  width: min(560px, 92vw); max-height: calc(100vh - 72px); overflow-y: auto; border-radius: 24px; background: #15151d; border: 1px solid var(--border-strong); padding: 24px;
   box-shadow: 0 30px 80px -20px rgba(0,0,0,0.8); animation: pop 0.18s cubic-bezier(.2,.8,.2,1);
 }
 .modal h2 { font-size: 19px; font-weight: 650; }
@@ -387,7 +387,7 @@ textarea.input { resize: vertical; min-height: 64px; }
 /* ---------- launch modal ---------- */
 .modal.launch { width: min(680px, 94vw); }
 .folder-list {
-  max-height: 300px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; padding: 4px;
+  max-height: min(300px, calc(100vh - 380px)); overflow-y: auto; display: flex; flex-direction: column; gap: 4px; padding: 4px;
   border-radius: 14px; background: rgba(0, 0, 0, 0.22); border: 1px solid var(--border);
 }
 .folder-list::-webkit-scrollbar { width: 8px; }
