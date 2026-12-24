@@ -674,8 +674,7 @@ function render(full) {
 function updateLive() {
   const pill = $('#livePill');
   // The oldest data on screen, so one fresh account doesn't make the others look fresh.
-  const times = state.accounts.map((a) => a.usage && a.usage.fetchedAt).filter(Boolean);
-  const last = times.length ? Math.min(...times) : 0;
+  const last = Fmt.oldestData(state.accounts);
   const okCount = state.accounts.filter((a) => a.status === 'ok').length;
   const retrying = state.accounts.some((a) => a.status === 'error' && a.usage);
   pill.classList.toggle('on', okCount > 0 && !retrying);

@@ -173,7 +173,7 @@ class AccountMonitor extends EventEmitter {
         try {
           this.profile = await api.fetchProfile(dir, opts);
         } catch (e) {
-          if (e.status === 401 || !this.profile) throw e;
+          if (e.status === 401 || e.status === 429 || !this.profile) throw e;
         }
       }
       const usage = await api.fetchUsage(dir, opts);

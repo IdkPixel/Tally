@@ -9,6 +9,12 @@ const vm = require('vm');
 const file = path.join(__dirname, '..', 'src', 'renderer', 'format.js');
 const Fmt = vm.runInNewContext(fs.readFileSync(file, 'utf8') + '\nFmt;');
 
+test('the age on screen ignores accounts that cannot be checked', () => {
+  const at = (status, fetchedAt) => ({ status, usage: { fetchedAt } });
+  assert.equal(Fmt.oldestData([at('ok', 500), at('error', 400), at('signed_out', 1), at('expired', 2), { status: 'loading' }]), 400);
+  assert.equal(Fmt.oldestData([at('signed_out', 1)]), 0);
+});
+
 test('hides the name in an email and keeps the @ and the domain', () => {
   assert.equal(Fmt.maskEmail('someone@gmail.com'), '••••••@gmail.com');
   assert.equal(Fmt.maskEmail('first.last+tag@mail.example.co'), '••••••@mail.example.co');

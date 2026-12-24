@@ -97,3 +97,16 @@ test('a refusal that arrives after the account was removed leaves no cache', asy
   await poll;
   assert.deepEqual(store.getCache(account.id), {});
 });
+
+test('a refused profile request is not followed by a usage request', async (t) => {
+  const { store, account, fetch, reply } = setup(t);
+  reply.status = 200;
+  const monitor = new AccountMonitor(account, store);
+  await monitor.poll();
+  const calls = fetch.mock.callCount();
+  reply.status = 429;
+  await monitor.poll(true);
+  assert.equal(fetch.mock.callCount(), calls + 1);
+  assert.ok(monitor.waitLeft() > 0);
+  monitor.stop();
+});
