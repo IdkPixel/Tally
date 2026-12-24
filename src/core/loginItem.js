@@ -8,4 +8,10 @@ function loginItem(enabled, env = process.env) {
   return item;
 }
 
-module.exports = { loginItem };
+// `current` is what Windows has for this exe. Registering it again would turn it back on for
+// someone who turned it off in Windows, so that is only done if it isn't there.
+function needsRegistering(current) {
+  return !(current.launchItems || []).length;
+}
+
+module.exports = { loginItem, needsRegistering };

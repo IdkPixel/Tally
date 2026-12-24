@@ -100,6 +100,18 @@ async function refreshTokens(configDir, creds) {
   return current;
 }
 
+async function renew(configDir, creds) {
+  try {
+    return await refreshTokens(configDir, creds);
+  } catch (e) {
+    // Another process (Claude Code) may have refreshed in the meantime.
+    const again = readCredentials(configDir);
+    if (again && again.accessToken !== creds.accessToken && again.expiresAt > Date.now() + 30000) return again;
+    if (e.code === 'invalid_grant') throw new ApiError('Sign-in expired — log in again', 401, 'invalid_grant');
+    throw e;
+  }
+}
+
 // Returns a usable access token, refreshing only when the stored one has expired.
 async function getToken(configDir, { allowRefresh }) {
   let creds = readCredentials(configDir);
@@ -107,15 +119,7 @@ async function getToken(configDir, { allowRefresh }) {
   const expired = creds.expiresAt && creds.expiresAt < Date.now() + 30000;
   if (expired) {
     if (!allowRefresh || !creds.refreshToken) throw new ApiError('Session expired — open Claude Code to renew', 401, 'expired');
-    try {
-      creds = await refreshTokens(configDir, creds);
-    } catch (e) {
-      // Another process (Claude Code) may have refreshed in the meantime.
-      const again = readCredentials(configDir);
-      if (again && again.expiresAt > Date.now() + 30000) return again;
-      if (e.code === 'invalid_grant') throw new ApiError('Sign-in expired — log in again', 401, 'invalid_grant');
-      throw e;
-    }
+    creds = await renew(configDir, creds);
   }
   return creds;
 }
@@ -129,7 +133,7 @@ async function authed(configDir, urlPath, opts) {
     // Token revoked or rotated elsewhere: re-read file, then try one refresh.
     const fresh = readCredentials(configDir);
     if (fresh && fresh.accessToken !== creds.accessToken) creds = fresh;
-    else creds = await refreshTokens(configDir, creds);
+    else creds = await renew(configDir, creds);
     return { creds, body: await request(API + urlPath, { headers: authHeaders(creds.accessToken) }) };
   }
 }

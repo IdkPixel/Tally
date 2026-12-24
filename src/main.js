@@ -4,6 +4,7 @@ const { app, BrowserWindow, ipcMain, Tray, Menu, nativeImage, Notification, dial
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
+const { duration } = require('./core/duration');
 const { spawn } = require('child_process');
 const { Store, clampInterval, isDefaultDir, newManagedDir, DEFAULT_DIR } = require('./core/store');
 const sharing = require('./core/sharing');
@@ -12,7 +13,7 @@ const { AccountMonitor } = require('./core/monitor');
 const { watchAlerts } = require('./core/alerts');
 const api = require('./core/api');
 const projects = require('./core/projects');
-const { loginItem } = require('./core/loginItem');
+const { loginItem, needsRegistering } = require('./core/loginItem');
 
 const captureArg = process.argv.find((a) => a.startsWith('--capture='));
 const CAPTURE = captureArg ? captureArg.slice('--capture='.length) : null;
@@ -193,8 +194,9 @@ function updateTray(accounts) {
   for (const a of accounts) {
     const s = a.usage && a.usage.session ? Math.round(a.usage.session.percent) : null;
     const w = a.usage && a.usage.weekly ? Math.round(a.usage.weekly.percent) : null;
-    if (s != null) max = Math.max(max || 0, s);
-    if (w != null) max = Math.max(max || 0, w);
+    const old = a.status === 'signed_out' || a.status === 'expired'; // its data says nothing about now
+    if (s != null && !old) max = Math.max(max || 0, s);
+    if (w != null && !old) max = Math.max(max || 0, w);
     const state = a.status === 'ok' ? `S ${s ?? '–'}% · W ${w ?? '–'}%` : a.status.replace('_', ' ');
     lines.push(`${a.label}: ${state}`);
   }
@@ -233,10 +235,7 @@ function formatReset(iso) {
   if (!iso) return 'soon';
   const ms = Date.parse(iso) - Date.now();
   if (ms <= 0) return 'now';
-  const h = Math.floor(ms / 3600000);
-  const m = Math.round((ms % 3600000) / 60000);
-  if (h >= 24) return `in ${Math.floor(h / 24)}d ${h % 24}h`;
-  return h ? `in ${h}h ${m}m` : `in ${m}m`;
+  return 'in ' + duration(ms);
 }
 
 // ---------- monitors ----------
@@ -493,7 +492,9 @@ app.whenReady().then(() => {
   store = new Store(app.getPath('userData'));
   store.discover();
   // Tally.exe may have been moved since it was registered.
-  if (app.isPackaged && store.settings.launchAtLogin) app.setLoginItemSettings(loginItem(true));
+  if (app.isPackaged && store.settings.launchAtLogin && needsRegistering(app.getLoginItemSettings(loginItem(true)))) {
+    app.setLoginItemSettings(loginItem(true));
+  }
   registerIpc();
   createWindow();
   if (!CAPTURE) createTray();

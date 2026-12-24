@@ -40,12 +40,32 @@ function isDefaultDir(dir) {
   return norm(dir) === norm(DEFAULT_DIR);
 }
 
+// Returns the saved data. If the file is damaged, for example after a power cut, it is set
+// aside and the copy from the last time Tally opened is used. Throws if there is nothing saved.
+function readSaved(file) {
+  const read = (p) => {
+    const raw = JSON.parse(fs.readFileSync(p, 'utf8'));
+    if (!raw || typeof raw !== 'object') throw new Error('Not a Tally data file');
+    return raw;
+  };
+  const keep = (to) => { try { fs.copyFileSync(file, to); } catch (e) { console.error('store copy failed', e); } };
+  try {
+    const raw = read(file);
+    keep(file + '.bak');
+    return raw;
+  } catch (e) {
+    if (e.code === 'ENOENT') throw e;
+    keep(file + '.damaged');
+    return read(file + '.bak');
+  }
+}
+
 class Store {
   constructor(userData) {
     this.file = path.join(userData, 'tally.json');
     this.data = { settings: { ...DEFAULT_SETTINGS }, accounts: [], ignored: [], cache: {} };
     try {
-      const raw = JSON.parse(fs.readFileSync(this.file, 'utf8'));
+      const raw = readSaved(this.file);
       this.data = Object.assign(this.data, raw);
       this.data.settings = Object.assign({ ...DEFAULT_SETTINGS }, raw.settings || {});
       this.data.settings.interval = clampInterval(this.data.settings.interval);
@@ -64,7 +84,7 @@ class Store {
     try {
       fs.mkdirSync(path.dirname(this.file), { recursive: true });
       const tmp = this.file + '.tmp';
-      fs.writeFileSync(tmp, JSON.stringify(this.data, null, 2));
+      fs.writeFileSync(tmp, JSON.stringify(this.data, null, 2), { flush: true }); // on disk before it replaces the old one
       fs.renameSync(tmp, this.file);
     } catch (e) {
       console.error('store save failed', e);
