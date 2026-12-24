@@ -32,7 +32,7 @@
     "test": "node --test \"test/**/*.test.js\"",
     "check": "npm run lint && npm test",
     "pack": "electron-builder --win --dir",
-    "dist": "electron-builder --win --publish never"
+    "dist": "electron-builder --win nsis --publish never && electron-builder --win portable --publish never -c.compression=store"
   },
   "build": {
     "appId": "io.github.isixyy.tally",
@@ -45,12 +45,17 @@
     "directories": {
       "output": "dist"
     },
-    "compression": "store",
     "electronLanguages": [
       "en-US"
     ],
     "win": {
       "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
         {
           "target": "portable",
           "arch": [
@@ -58,6 +63,12 @@
           ]
         }
       ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "${productName}-Setup-${version}.${ext}"
     },
     "portable": {
       "artifactName": "${productName}.${ext}",

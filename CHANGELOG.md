@@ -4,11 +4,11 @@ All notable changes to Tally are listed here. The format follows [Keep a Changel
 
 ## [Unreleased]
 
-### Changed
-- Tally is now a single `Tally.exe` with nothing to install. The file is larger because it is not compressed, so it opens in about a second. Accounts, settings and chats are kept when you replace the file. If you used the installer, you can uninstall that copy: your data stays.
+### Added
+- Each release now offers two downloads. The installer stays as before. There is also `Tally.exe`, a single file with nothing to install: it is not compressed, so it is bigger but opens in about a second. Both use the same accounts, settings and chats.
 
 ### Fixed
-- "Launch at sign-in" now works with the single exe, also after moving it.
+- "Launch at sign-in" now works with `Tally.exe`, also after moving it.
 
 ## [1.0.0] - 2026-12-23
 

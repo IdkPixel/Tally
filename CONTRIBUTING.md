@@ -47,4 +47,4 @@ CI runs lint, tests on Windows and Linux, a Windows packaging build, and depende
    node scripts/release-notes.js v1.2.3 > notes.md
    gh release create v1.2.3 --target main --title "Tally v1.2.3" --notes-file notes.md
    ```
-3. The **Release** workflow builds `Tally.exe` and `SHA256SUMS.txt` from that tag and attaches them to the release.
+3. The **Release** workflow builds the installer, `Tally.exe` and `SHA256SUMS.txt` from that tag and attaches them to the release.
