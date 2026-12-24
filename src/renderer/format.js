@@ -15,6 +15,11 @@ const Fmt = {
     if (n >= 1e3) return (n / 1e3).toFixed(n >= 1e5 ? 0 : 1) + 'K';
     return String(Math.round(n));
   },
+  bytes(n) {
+    if (n >= 1e9) return (n / 1e9).toFixed(1) + ' GB';
+    if (n >= 1e6) return Math.round(n / 1e6) + ' MB';
+    return Math.max(1, Math.round(n / 1e3)) + ' KB';
+  },
   pct(n) {
     if (n == null) return '–';
     return n < 10 && n % 1 ? n.toFixed(1) : String(Math.round(n));

@@ -31,6 +31,8 @@ const ICONS = {
   cal: '<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>',
   plus: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
   import: '<svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>',
+  edit: '<svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4zM13 7l4 4"/></svg>',
+  chat: '<svg viewBox="0 0 24 24"><path d="M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-7l-5 4v-4H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"/></svg>',
   search: '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>',
 };
 
@@ -417,6 +419,116 @@ function renderActivity() {
     <div class="panel ${ANIM}"><table class="table"><thead><tr><th>Account</th><th>Plan</th><th class="r">Session</th><th class="r">Weekly</th><th class="r">Today</th><th class="r">This week</th><th class="r">Replies</th><th class="r">Last active</th></tr></thead><tbody>${rows}</tbody></table></div>`);
 }
 
+// ---------- sessions ----------
+const SESSIONS_SHOWN = 30;
+const sess = { list: null, filter: '', all: false, loading: false };
+
+async function loadSessions() {
+  if (sess.loading) return;
+  sess.loading = true;
+  try { sess.list = await tally.listSessions(); } catch { sess.list = sess.list || []; }
+  sess.loading = false;
+  if (state.view === 'sessions') renderSessionList();
+}
+
+const folderName = (p) => p.split(/[\\/]/).filter(Boolean).pop() || p;
+const sessionTitle = (s) => s.name || s.title || folderName(s.folder);
+
+function renderSessions(full) {
+  if (full || !$('#sessList')) {
+    main._html = null;
+    main.innerHTML = `<div class="page-head"><div><h1>Sessions</h1><p>Your saved chats. Continue any of them with the account you choose.</p></div></div>
+      <input class="input ${ANIM}" id="sessFilter" placeholder="Search by name or folder…" value="${E(sess.filter)}"/>
+      <div id="sessList"></div>`;
+    $('#sessFilter').oninput = (e) => { sess.filter = e.target.value; renderSessionList(); };
+    loadSessions();
+  }
+  renderSessionList();
+}
+
+function sessionRow(s) {
+  const by = s.open && acc(s.open.accountId);
+  const right = s.open
+    ? `<span class="badge live"><i class="dot-live"></i>${by ? E(by.label) : 'Open'}${s.open.status === 'busy' ? ' · working' : ''}</span>`
+    : s.folderExists ? `<button class="btn" data-act="sesscontinue" data-id="${s.id}">${ICONS.terminal}Continue</button>`
+      : '<span class="hint" style="margin:0">Folder not found</span>';
+  return `<div class="sess-row">
+    <span class="fi">${ICONS.chat}</span>
+    <div class="fm"><b><span class="sess-title">${E(sessionTitle(s))}</span><button class="icon-btn sess-edit" title="Rename" data-act="sessrename" data-id="${s.id}">${ICONS.edit}</button></b><span class="path">${E(s.folder)}</span></div>
+    <span class="fs">${Fmt.ago(s.lastUsed)}<br/>${Fmt.bytes(s.size)}</span>
+    <div class="sess-go">${right}</div>
+  </div>`;
+}
+
+function renderSessionList() {
+  const el = $('#sessList');
+  if (!el) return;
+  if (!sess.list) { setHTML(el, '<div class="panel"><div class="hint" style="margin:0">Loading chats…</div></div>'); return; }
+  const q = sess.filter.trim().toLowerCase();
+  const list = sess.list.filter((s) => !q || [s.name, s.title, s.folder].some((t) => t && t.toLowerCase().includes(q)));
+  const open = list.filter((s) => s.open);
+  const rest = list.filter((s) => !s.open);
+  const shown = sess.all || q ? rest : rest.slice(0, SESSIONS_SHOWN);
+  const more = rest.length - shown.length;
+  setHTML(el, `${open.length ? `<div class="panel"><h3>Open now <span>${open.length}</span></h3>${open.map(sessionRow).join('')}</div>` : ''}
+    <div class="panel"><h3>Recent <span>${rest.length}</span></h3>${shown.map(sessionRow).join('') || `<div class="hint" style="margin:0">${q ? 'No chat matches.' : 'No saved chats yet.'}</div>`}
+      ${more ? `<div style="text-align:center;margin-top:12px"><button class="btn" data-act="sessall">Show ${more} more</button></div>` : ''}</div>`);
+}
+
+// Percentage left on the tightest limit; null while unknown.
+function headroom(a) {
+  const u = a.usage;
+  if (!u) return null;
+  return 100 - Math.max(u.session ? u.session.percent : 0, u.weekly ? u.weekly.percent : 0);
+}
+
+function openSessionModal(id) {
+  const s = (sess.list || []).find((x) => x.id === id);
+  if (!s) return;
+  const m = $('#modal');
+  const close = () => { m.hidden = true; m.innerHTML = ''; m.onclick = null; m.ondblclick = null; };
+  const list = state.accounts.filter((a) => s.accountIds.includes(a.id)).sort((a, b) => (headroom(b) ?? -1) - (headroom(a) ?? -1));
+  m.ondblclick = null;
+  m.innerHTML = `<div class="modal"><h2>Continue “${E(sessionTitle(s))}”</h2>
+    <p>Choose the account to continue with. It opens in <span class="path">${E(s.folder)}</span></p>
+    <div class="folder-list">${list.map((a) => {
+      const left = headroom(a);
+      return `<button class="folder-row" data-acc="${a.id}">${avatar(a, 32)}
+        <span class="fm"><b>${E(a.label)}</b><span>${E(a.profile && a.profile.plan ? a.profile.plan.name : '')}</span></span>
+        <span class="fs">${left == null ? 'No limit data' : `<b>${Fmt.pct(Math.max(0, left))}%</b> left`}</span></button>`;
+    }).join('')}</div>
+    <div class="hint" style="margin:14px 0 0">This chat takes ${Fmt.bytes(s.size)}. Continuing a long chat uses more of the account's limit, because Claude reads it again.</div>
+    <div class="modal-actions"><button class="btn" data-act="mclose">Cancel</button></div></div>`;
+  m.hidden = false;
+  m.onclick = async (e) => {
+    if (e.target === m || e.target.closest('[data-act="mclose"]')) { close(); return; }
+    const row = e.target.closest('[data-acc]');
+    if (!row) return;
+    const r = await tally.openSession(s.id, row.dataset.acc);
+    if (r && r.ok) { close(); toast(`Opening “${sessionTitle(s)}”…`); setTimeout(loadSessions, 4000); } else { toast((r && r.error) || 'Could not open terminal', 4000); loadSessions(); }
+  };
+}
+
+function openRenameModal(id) {
+  const s = (sess.list || []).find((x) => x.id === id);
+  if (!s) return;
+  const m = $('#modal');
+  const close = () => { m.hidden = true; m.innerHTML = ''; m.onclick = null; m.ondblclick = null; };
+  m.ondblclick = null;
+  m.innerHTML = `<div class="modal"><h2>Rename session</h2><p>The name is only used in Tally. Leave it empty to use the chat's own title.</p>
+    <div class="field"><input class="input" id="sessName" maxlength="80" value="${E(s.name || '')}" placeholder="${E(s.title || folderName(s.folder))}"/></div>
+    <div class="modal-actions"><button class="btn" data-act="mclose">Cancel</button><button class="btn primary" id="fgo">Save</button></div></div>`;
+  m.hidden = false;
+  $('#sessName').select();
+  m.onclick = async (e) => {
+    if (e.target === m || e.target.closest('[data-act="mclose"]')) { close(); return; }
+    if (!e.target.closest('#fgo')) return;
+    await tally.renameSession(s.id, $('#sessName').value);
+    close();
+    loadSessions();
+  };
+}
+
 // ---------- settings ----------
 function renderSettings() {
   const s = state.settings;
@@ -664,6 +776,7 @@ function render(full) {
   ANIM = full ? 'fade-in' : '';
   renderSidebar();
   if (state.view === 'overview') renderOverview();
+  else if (state.view === 'sessions') renderSessions(full);
   else if (state.view === 'activity') renderActivity();
   else if (state.view === 'settings') { if (full) renderSettings(); }
   else if (state.view === 'detail') renderDetail(full);
@@ -724,6 +837,9 @@ document.addEventListener('click', async (e) => {
       case 'refresh': spinOnce(act); await tally.refresh(id); break;
       case 'folder': tally.openFolder(id); break;
       case 'back': go('overview'); break;
+      case 'sesscontinue': openSessionModal(id); break;
+      case 'sessrename': openRenameModal(id); break;
+      case 'sessall': sess.all = true; renderSessionList(); break;
       case 'pickwork': { const p = await tally.pickWorkDir(); if (p) $('#fWork').value = p; break; }
       case 'save': {
         await tally.updateAccount(id, { label: $('#fLabel').value.trim() || 'Account', workDir: $('#fWork').value.trim(), notes: $('#fNotes').value });
@@ -821,4 +937,5 @@ tally.onState((s) => {
   $('#btnPin').classList.toggle('on', !!state.settings.alwaysOnTop);
   render(true);
   setInterval(tick, 1000);
+  setInterval(() => { if (state.view === 'sessions' && !document.hidden) loadSessions(); }, 5000);
 })();

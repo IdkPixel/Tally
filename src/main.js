@@ -12,6 +12,7 @@ const { AccountMonitor } = require('./core/monitor');
 const api = require('./core/api');
 const projects = require('./core/projects');
 const { loginItem } = require('./core/loginItem');
+const sessions = require('./core/sessions');
 
 const captureArg = process.argv.find((a) => a.startsWith('--capture='));
 const CAPTURE = captureArg ? captureArg.slice('--capture='.length) : null;
@@ -463,6 +464,23 @@ function registerIpc() {
     openTerminal(acc, 'claude' + flag, folder);
     return { ok: true };
   });
+  ipcMain.handle('sessions:list', () => sessions.listSessions(store.accounts)
+    .map((s) => ({ ...s, name: store.sessionNames[s.id] || null })));
+
+  ipcMain.handle('sessions:open', (_e, { id, accountId }) => {
+    // Looked up again, so only a real chat id ever reaches the command line.
+    const s = sessions.listSessions(store.accounts).find((x) => x.id === id);
+    const acc = store.find(accountId);
+    if (!s) return { ok: false, error: 'That chat no longer exists.' };
+    if (!acc || !s.accountIds.includes(accountId)) return { ok: false, error: 'That account does not share this chat.' };
+    if (s.open) return { ok: false, error: 'That chat is already open. Close it first to continue it here.' };
+    if (!s.folderExists) return { ok: false, error: 'The folder of that chat does not exist.' };
+    openTerminal(acc, 'claude --resume ' + s.id, s.folder);
+    return { ok: true };
+  });
+
+  ipcMain.handle('sessions:rename', (_e, { id, name }) => { store.renameSession(id, name); return true; });
+
   ipcMain.handle('account:login', (_e, id) => {
     const acc = store.find(id);
     if (acc) openTerminal(acc, 'claude auth login');

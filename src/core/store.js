@@ -34,7 +34,7 @@ function isDefaultDir(dir) {
 class Store {
   constructor(userData) {
     this.file = path.join(userData, 'tally.json');
-    this.data = { settings: { ...DEFAULT_SETTINGS }, accounts: [], ignored: [], cache: {} };
+    this.data = { settings: { ...DEFAULT_SETTINGS }, accounts: [], ignored: [], cache: {}, sessionNames: {} };
     try {
       const raw = JSON.parse(fs.readFileSync(this.file, 'utf8'));
       this.data = Object.assign(this.data, raw);
@@ -62,6 +62,16 @@ class Store {
 
   get settings() { return this.data.settings; }
   get accounts() { return this.data.accounts; }
+  get sessionNames() { return this.data.sessionNames; }
+
+  // Names given in Tally. They are not written to the chat itself.
+  renameSession(id, name) {
+    if (!/^[0-9a-f-]{36}$/i.test(id)) return;
+    const clean = String(name || '').trim().slice(0, 80);
+    if (clean) this.data.sessionNames[id] = clean;
+    else delete this.data.sessionNames[id];
+    this.save();
+  }
 
   updateSettings(patch) {
     Object.assign(this.data.settings, patch);
