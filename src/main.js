@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, ipcMain, Tray, Menu, nativeImage, Notification, dialog, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, Tray, Menu, nativeImage, Notification, dialog, shell, clipboard } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -464,8 +464,36 @@ function registerIpc() {
     openTerminal(acc, 'claude' + flag, folder);
     return { ok: true };
   });
-  ipcMain.handle('sessions:list', () => sessions.listSessions(store.accounts)
-    .map((s) => ({ ...s, name: store.sessionNames[s.id] || null })));
+  const namedSessions = () => sessions.listSessions(store.accounts)
+    .map((s) => ({ ...s, name: store.sessionNames[s.id] || null }));
+
+  ipcMain.handle('sessions:list', () => namedSessions().map((s) => ({ ...s, command: sessions.resumeCommand(s.id) })));
+
+  // what: command | folder
+  ipcMain.handle('sessions:copy', (_e, { id, what }) => {
+    const s = namedSessions().find((x) => x.id === id);
+    if (!s) return false;
+    clipboard.writeText(what === 'folder' ? s.folder : sessions.resumeCommand(s.id));
+    return true;
+  });
+
+  ipcMain.handle('sessions:export', async (_e, ids) => {
+    const wanted = new Set(ids);
+    const list = namedSessions().filter((s) => wanted.has(s.id));
+    if (!list.length) return { ok: false, error: 'There is nothing to export.' };
+    const r = await dialog.showSaveDialog(win, {
+      title: 'Export sessions',
+      defaultPath: path.join(app.getPath('documents'), 'claude-sessions.txt'),
+      filters: [{ name: 'Text file', extensions: ['txt'] }],
+    });
+    if (r.canceled || !r.filePath) return { ok: false };
+    try {
+      fs.writeFileSync(r.filePath, sessions.exportText(list));
+      return { ok: true, count: list.length };
+    } catch (e) {
+      return { ok: false, error: 'Could not save the file: ' + e.message };
+    }
+  });
 
   ipcMain.handle('sessions:open', (_e, { id, accountId }) => {
     // Looked up again, so only a real chat id ever reaches the command line.
@@ -475,7 +503,7 @@ function registerIpc() {
     if (!acc || !s.accountIds.includes(accountId)) return { ok: false, error: 'That account does not share this chat.' };
     if (s.open) return { ok: false, error: 'That chat is already open. Close it first to continue it here.' };
     if (!s.folderExists) return { ok: false, error: 'The folder of that chat does not exist.' };
-    openTerminal(acc, 'claude --resume ' + s.id, s.folder);
+    openTerminal(acc, sessions.resumeCommand(s.id), s.folder);
     return { ok: true };
   });
 

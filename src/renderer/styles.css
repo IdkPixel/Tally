@@ -437,3 +437,6 @@ textarea.input { resize: vertical; min-height: 64px; }
 .sess-row:hover .sess-edit, .sess-row .sess-edit:focus-visible { opacity: 1; }
 .sess-row .fs { text-align: right; font-size: 12px; color: var(--text-3); white-space: nowrap; line-height: 1.4; }
 .sess-row .sess-go { width: 150px; display: flex; justify-content: flex-end; flex-shrink: 0; }
+.sess-line { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.sess-row .sess-copy { width: 22px; height: 22px; flex-shrink: 0; }
+.sess-row .sess-copy svg { width: 13px; height: 13px; }

@@ -32,6 +32,8 @@ const ICONS = {
   plus: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
   import: '<svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>',
   edit: '<svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4zM13 7l4 4"/></svg>',
+  copy: '<svg viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4V5a1 1 0 0 1 1-1h10v1"/></svg>',
+  export: '<svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>',
   chat: '<svg viewBox="0 0 24 24"><path d="M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-7l-5 4v-4H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"/></svg>',
   search: '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>',
 };
@@ -438,13 +440,16 @@ function renderSessions(full) {
   if (full || !$('#sessList')) {
     main._html = null;
     main.innerHTML = `<div class="page-head"><div><h1>Sessions</h1><p>Your saved chats. Continue any of them with the account you choose.</p></div></div>
-      <input class="input ${ANIM}" id="sessFilter" placeholder="Search by name or folder…" value="${E(sess.filter)}"/>
+      <div class="row-inline ${ANIM}"><input class="input" id="sessFilter" placeholder="Search by name or folder…" value="${E(sess.filter)}"/>
+        <button class="btn" data-act="sessexport" title="Save the listed chats as a .txt">${ICONS.export}Export</button></div>
       <div id="sessList"></div>`;
     $('#sessFilter').oninput = (e) => { sess.filter = e.target.value; renderSessionList(); };
     loadSessions();
   }
   renderSessionList();
 }
+
+const copyLine = (s, what, text) => `<span class="sess-line"><span class="path">${E(text)}</span><button class="icon-btn sess-copy" title="Copy ${what}" data-act="${what === 'folder' ? 'sesscopyfolder' : 'sesscopycommand'}" data-id="${s.id}">${ICONS.copy}</button></span>`;
 
 function sessionRow(s) {
   const by = s.open && acc(s.open.accountId);
@@ -454,10 +459,26 @@ function sessionRow(s) {
       : '<span class="hint" style="margin:0">Folder not found</span>';
   return `<div class="sess-row">
     <span class="fi">${ICONS.chat}</span>
-    <div class="fm"><b><span class="sess-title">${E(sessionTitle(s))}</span><button class="icon-btn sess-edit" title="Rename" data-act="sessrename" data-id="${s.id}">${ICONS.edit}</button></b><span class="path">${E(s.folder)}</span></div>
+    <div class="fm"><b><span class="sess-title">${E(sessionTitle(s))}</span><button class="icon-btn sess-edit" title="Rename" data-act="sessrename" data-id="${s.id}">${ICONS.edit}</button></b>${copyLine(s, 'folder', s.folder)}${copyLine(s, 'command', s.command)}</div>
     <span class="fs">${Fmt.ago(s.lastUsed)}<br/>${Fmt.bytes(s.size)}</span>
     <div class="sess-go">${right}</div>
   </div>`;
+}
+
+function filteredSessions() {
+  const q = sess.filter.trim().toLowerCase();
+  return (sess.list || []).filter((s) => !q || [s.name, s.title, s.folder].some((t) => t && t.toLowerCase().includes(q)));
+}
+
+async function copySession(id, what) {
+  if (!await tally.copySession(id, what)) toast('That chat no longer exists.');
+  else toast(what === 'folder' ? 'Folder copied' : 'Command copied. Run it in the folder of the chat');
+}
+
+async function exportSessions() {
+  const r = await tally.exportSessions(filteredSessions().map((s) => s.id));
+  if (r.ok) toast(`${r.count} chat${r.count === 1 ? '' : 's'} exported`);
+  else if (r.error) toast(r.error, 4000);
 }
 
 function renderSessionList() {
@@ -465,7 +486,7 @@ function renderSessionList() {
   if (!el) return;
   if (!sess.list) { setHTML(el, '<div class="panel"><div class="hint" style="margin:0">Loading chats…</div></div>'); return; }
   const q = sess.filter.trim().toLowerCase();
-  const list = sess.list.filter((s) => !q || [s.name, s.title, s.folder].some((t) => t && t.toLowerCase().includes(q)));
+  const list = filteredSessions();
   const open = list.filter((s) => s.open);
   const rest = list.filter((s) => !s.open);
   const shown = sess.all || q ? rest : rest.slice(0, SESSIONS_SHOWN);
@@ -839,6 +860,9 @@ document.addEventListener('click', async (e) => {
       case 'back': go('overview'); break;
       case 'sesscontinue': openSessionModal(id); break;
       case 'sessrename': openRenameModal(id); break;
+      case 'sesscopyfolder': copySession(id, 'folder'); break;
+      case 'sesscopycommand': copySession(id, 'command'); break;
+      case 'sessexport': exportSessions(); break;
       case 'sessall': sess.all = true; renderSessionList(); break;
       case 'pickwork': { const p = await tally.pickWorkDir(); if (p) $('#fWork').value = p; break; }
       case 'save': {

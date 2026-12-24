@@ -3,7 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
-const { listSessions } = require('../src/core/sessions');
+const { listSessions, exportText } = require('../src/core/sessions');
 const { Store } = require('../src/core/store');
 const { tmpDir, write, line } = require('./helpers');
 
@@ -104,4 +104,17 @@ test('a chat can be given a name, which is kept, and cleared again', (t) => {
   s2.renameSession(uuid(1), '');
   t.after(() => clearTimeout(s2.saveTimer));
   assert.deepEqual(s2.sessionNames, {});
+});
+
+test('exports name, folder and command, the chats named in Tally first', () => {
+  const text = exportText([
+    { id: uuid(1), name: null, title: 'Fix the\nlogin', folder: 'D:\\Shop', folderExists: true },
+    { id: uuid(2), name: 'Launcher', title: 'Other', folder: 'D:\\Launcher', folderExists: true },
+    { id: uuid(3), name: null, title: null, folder: 'D:\\Old', folderExists: false },
+  ]);
+  assert.equal(text, [
+    'Launcher', 'D:\\Launcher', `claude --resume ${uuid(2)}`, '',
+    'Fix the login', 'D:\\Shop', `claude --resume ${uuid(1)}`, '',
+    'Untitled', 'D:\\Old (folder not found)', `claude --resume ${uuid(3)}`, '',
+  ].join('\r\n'));
 });

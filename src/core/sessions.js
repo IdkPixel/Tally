@@ -106,4 +106,18 @@ function listSessions(accounts) {
   return out.sort((a, b) => b.lastUsed - a.lastUsed);
 }
 
-module.exports = { listSessions, SESSION_ID };
+const resumeCommand = (id) => 'claude --resume ' + id;
+
+// A plain list to keep outside Tally. The folder matters: a chat only resumes from its own.
+function exportText(list) {
+  const named = list.filter((s) => s.name);
+  const rest = list.filter((s) => !s.name);
+  return [...named, ...rest].map((s) => [
+    String(s.name || s.title || 'Untitled').replace(/\s+/g, ' ').trim(),
+    s.folder + (s.folderExists ? '' : ' (folder not found)'),
+    resumeCommand(s.id),
+    '',
+  ].join('\r\n')).join('\r\n');
+}
+
+module.exports = { listSessions, resumeCommand, exportText };

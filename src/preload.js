@@ -20,6 +20,8 @@ contextBridge.exposeInMainWorld('tally', {
   folderInfo: (id, folder) => ipcRenderer.invoke('account:folder-info', { id, folder }),
   listSessions: invoke('sessions:list'),
   openSession: (id, accountId) => ipcRenderer.invoke('sessions:open', { id, accountId }),
+  copySession: (id, what) => ipcRenderer.invoke('sessions:copy', { id, what }),
+  exportSessions: invoke('sessions:export'),
   renameSession: (id, name) => ipcRenderer.invoke('sessions:rename', { id, name }),
   login: invoke('account:login'),
   openFolder: invoke('account:folder'),
