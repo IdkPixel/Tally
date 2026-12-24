@@ -58,10 +58,10 @@ function drawIcon(size, pct, colorHex) {
           let ang = Math.atan2(dx, -dy) / (2 * Math.PI);
           if (ang < 0) ang += 1;
           const on = ang <= frac;
-          [R, G, B] = on ? [r, g, b] : [70, 72, 88];
+          [R, G, B] = on ? [r, g, b] : [62, 62, 68];
           a = 255 * edge;
         } else {
-          [R, G, B] = [22, 23, 30];
+          [R, G, B] = [14, 14, 16];
           a = 255 * edge;
           if (d <= size * 0.11) [R, G, B] = [r, g, b];
         }
@@ -73,7 +73,7 @@ function drawIcon(size, pct, colorHex) {
 }
 
 function levelColor(pct) {
-  if (pct == null) return '#8B7CFF';
+  if (pct == null) return '#E4E4E7';
   if (pct >= 90) return '#FF5D6C';
   if (pct >= 75) return '#FFB84D';
   return '#3DD6B5';
@@ -89,9 +89,9 @@ function createWindow() {
     minHeight: 600,
     frame: false,
     show: false,
-    backgroundColor: '#0B0B10',
+    backgroundColor: '#0A0A0B',
     title: 'Tally',
-    icon: drawIcon(64, 65, '#FF8A5B'),
+    icon: drawIcon(64, 65, '#F4F4F5'),
     alwaysOnTop: !!s.alwaysOnTop,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -159,14 +159,20 @@ function snapshotAll() {
   return store.accounts.map((a) => monitors.get(a.id)).filter(Boolean).map((m) => m.snapshot());
 }
 
+// Coalesces bursts of changes and skips sending when nothing changed, so the window
+// only re-renders for real updates.
+let lastSent = '';
 function broadcast() {
   if (broadcastTimer) return;
   broadcastTimer = setTimeout(() => {
     broadcastTimer = null;
     const accounts = snapshotAll();
+    const json = JSON.stringify(accounts);
+    if (json === lastSent) return;
+    lastSent = json;
     send('state', { accounts });
     updateTray(accounts);
-  }, 200);
+  }, 250);
 }
 
 function fullState() {
@@ -193,12 +199,14 @@ function updateTray(accounts) {
     lines.push(`${a.label}: ${state}`);
   }
   const tip = lines.join('\n').slice(0, 127);
-  tray.setToolTip(tip);
-  tray.setImage(drawIcon(32, max, levelColor(max)));
+  if (tip !== trayState.tip) { trayState.tip = tip; tray.setToolTip(tip); }
+  const icon = max + '|' + levelColor(max);
+  if (icon !== trayState.icon) { trayState.icon = icon; tray.setImage(drawIcon(32, max, levelColor(max))); }
 }
+const trayState = { tip: '', icon: '' }; // only touch the shell when the tray really changes
 
 function createTray() {
-  tray = new Tray(drawIcon(32, null, '#8B7CFF'));
+  tray = new Tray(drawIcon(32, null, '#E4E4E7'));
   tray.setToolTip('Tally');
   tray.on('click', () => (win.isVisible() && win.isFocused() ? win.hide() : showWindow()));
   tray.setContextMenu(Menu.buildFromTemplate([

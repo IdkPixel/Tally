@@ -9,6 +9,10 @@ All notable changes to Tally are listed here. The format follows [Keep a Changel
 - Emails are hidden: only the @ and the domain are shown, for example `••••••@gmail.com`. Click one to show it in full, and again to hide it. An email inside an organization name is hidden too.
 - Sessions page: search your saved chats, give them a name, see which ones are open and in which account, and continue any of them in its folder with the account you choose. Each chat shows its account, and the copies that Claude Code makes when you continue with another account are listed under the original. Copy the resume command of a chat, or export the list to a `.txt`.
 
+### Changed
+- Smoother app: the window only redraws what changed and pauses while hidden in the tray. Accounts that share chat history share one file watcher and one scan, statistics are cached, and big chat files are read in slices so the app no longer stutters while Claude Code is writing.
+- New onyx look: near-black surfaces with shaded-white accents, a monochrome logo and icon, and charts in white-to-gray shades. Accounts that still use a default color of the old theme move to the matching onyx tone once. Green, amber and red still mark usage levels.
+
 ### Fixed
 - "Launch at sign-in" now works with `Tally.exe`, also after moving it.
 - Renewing an expired token no longer overwrites the credentials if you signed in or out of that account in the meantime.
