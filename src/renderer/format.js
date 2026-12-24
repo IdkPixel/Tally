@@ -84,6 +84,12 @@ const Fmt = {
     const d = new Date(date + 'T12:00:00');
     return d.toLocaleDateString('en-US', { weekday: 'short' });
   },
+  // Accounts that can't be checked keep old data, which says nothing about the others.
+  oldestData(accounts) {
+    const times = accounts.filter((a) => a.status !== 'signed_out' && a.status !== 'expired')
+      .map((a) => a.usage && a.usage.fetchedAt).filter(Boolean);
+    return times.length ? Math.min(...times) : 0;
+  },
   greeting() {
     const h = new Date().getHours();
     if (h < 5) return 'Working late';

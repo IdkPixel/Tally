@@ -6,10 +6,11 @@ const fs = require('fs');
 const os = require('os');
 const { duration } = require('./core/duration');
 const { spawn } = require('child_process');
-const { Store, isDefaultDir, newManagedDir, DEFAULT_DIR } = require('./core/store');
+const { Store, clampInterval, isDefaultDir, newManagedDir, DEFAULT_DIR } = require('./core/store');
 const sharing = require('./core/sharing');
 const { LocalUsage } = require('./core/localUsage');
 const { AccountMonitor } = require('./core/monitor');
+const { watchAlerts } = require('./core/alerts');
 const api = require('./core/api');
 const projects = require('./core/projects');
 const { loginItem, needsRegistering } = require('./core/loginItem');
@@ -219,27 +220,15 @@ function createTray() {
 }
 
 // ---------- notifications ----------
-function checkThresholds(mon, usage, seed) {
-  if (!usage || !usage.limits) return;
-  const warnAt = Number(store.settings.warnAt) || 80;
-  const levels = [warnAt, 95, 100].filter((v, i, arr) => arr.indexOf(v) === i).sort((a, b) => a - b);
-  for (const l of usage.limits) {
-    const key = mon.account.id + '|' + l.kind + '|' + (l.resetsAt || '');
-    const prev = notified.get(key) || 0;
-    const hit = levels.filter((v) => l.percent >= v).pop() || 0;
-    if (hit > prev) {
-      notified.set(key, hit);
-      if (!seed && store.settings.notify && Notification.isSupported()) {
-        const title = `${mon.account.label} · ${l.label}`;
-        const body = hit >= 100
-          ? `Limit reached. Resets ${formatReset(l.resetsAt)}.`
-          : `${Math.round(l.percent)}% used. Resets ${formatReset(l.resetsAt)}.`;
-        const n = new Notification({ title, body, icon: drawIcon(64, l.percent, levelColor(l.percent)) });
-        n.on('click', showWindow);
-        n.show();
-      }
-    }
-  }
+function notifyLimit(acc, l, level) {
+  if (!store.settings.notify || !Notification.isSupported()) return;
+  const title = `${acc.label} · ${l.label}`;
+  const body = level >= 100
+    ? `Limit reached. Resets ${formatReset(l.resetsAt)}.`
+    : `${Math.round(l.percent)}% used. Resets ${formatReset(l.resetsAt)}.`;
+  const n = new Notification({ title, body, icon: drawIcon(64, l.percent, levelColor(l.percent)) });
+  n.on('click', showWindow);
+  n.show();
 }
 
 function formatReset(iso) {
@@ -295,9 +284,12 @@ function startMonitor(acc) {
     sharing: sharing.status(acc.configDir, DEFAULT_DIR),
     shareError: linked && linked.error,
   });
-  let seeded = false;
   mon.on('change', broadcast);
-  mon.on('usage', (u) => { checkThresholds(mon, u, !seeded); seeded = true; });
+  watchAlerts(mon, {
+    warnAt: () => Number(store.settings.warnAt) || 80,
+    seen: notified,
+    notify: (limit, level) => notifyLimit(acc, limit, level),
+  });
   monitors.set(acc.id, mon);
   recountShared();
   // stagger first polls so several accounts don't hit the API at once
@@ -362,7 +354,7 @@ function registerIpc() {
     const allowed = ['interval', 'autoRefreshTokens', 'notify', 'warnAt', 'closeToTray', 'launchAtLogin', 'terminal', 'alwaysOnTop'];
     const clean = {};
     for (const k of allowed) if (k in patch) clean[k] = patch[k];
-    if ('interval' in clean) clean.interval = Math.min(600, Math.max(30, Number(clean.interval) || 60));
+    if ('interval' in clean) clean.interval = clampInterval(clean.interval);
     if ('warnAt' in clean) clean.warnAt = Math.min(99, Math.max(10, Number(clean.warnAt) || 80));
     const s = store.updateSettings(clean);
     if ('launchAtLogin' in clean) {

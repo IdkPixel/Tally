@@ -16,7 +16,7 @@ const OLD_PALETTE = ['#FF8A5B', '#8B7CFF', '#3DD6B5', '#FFC857', '#5BB8FF', '#FF
 const THEME_VERSION = 2;
 
 const DEFAULT_SETTINGS = {
-  interval: 60, // seconds between usage polls per account
+  interval: 300, // seconds between usage polls per account
   autoRefreshTokens: true,
   notify: true,
   warnAt: 80,
@@ -26,6 +26,11 @@ const DEFAULT_SETTINGS = {
   alwaysOnTop: false,
   shareHistory: true, // every account reads and writes the same chat history
 };
+
+// Every 5 minutes at most: the usage service limits accounts that ask too often (HTTP 429).
+function clampInterval(seconds) {
+  return Math.min(900, Math.max(300, Number(seconds) || DEFAULT_SETTINGS.interval));
+}
 
 function norm(p) {
   return path.resolve(p).replace(/[\\/]+$/, '').toLowerCase();
@@ -63,6 +68,7 @@ class Store {
       const raw = readSaved(this.file);
       this.data = Object.assign(this.data, raw);
       this.data.settings = Object.assign({ ...DEFAULT_SETTINGS }, raw.settings || {});
+      this.data.settings.interval = clampInterval(this.data.settings.interval);
     } catch { /* first run */ }
     this.saveTimer = null;
     this.migrateTheme();
@@ -204,4 +210,4 @@ function newManagedDir(label) {
   return dir;
 }
 
-module.exports = { Store, isDefaultDir, newManagedDir, DEFAULT_DIR, MANAGED_ROOT, PALETTE };
+module.exports = { Store, clampInterval, isDefaultDir, newManagedDir, DEFAULT_DIR, MANAGED_ROOT, PALETTE };
