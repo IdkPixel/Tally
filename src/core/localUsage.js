@@ -5,10 +5,13 @@
 const fs = require('fs');
 const path = require('path');
 const { EventEmitter } = require('events');
+const { StringDecoder } = require('string_decoder');
 
 const KEEP_MS = 8 * 24 * 3600 * 1000;
 const HOUR = 3600 * 1000;
-const READ_SLICE = 4 * 1024 * 1024; // big transcripts are read in slices so the main process stays responsive
+// Chats can be hundreds of MB, more than fits in one text, so they are read in slices.
+// Small slices also keep the main process responsive.
+const READ_SLICE = 4 * 1024 * 1024;
 const YIELD_EVERY = 256 * 1024; // characters parsed between yields to the event loop
 const WATCH_DEBOUNCE = 800;
 const FALLBACK_SCAN = 30 * 1000; // in case the watcher misses a change
@@ -18,7 +21,7 @@ class LocalUsage extends EventEmitter {
     super();
     this.configDir = configDir;
     this.root = path.join(configDir, 'projects');
-    this.files = new Map(); // path -> { offset, partial }
+    this.files = new Map(); // path -> { offset, partial, decoder }
     this.records = new Map(); // dedupe key -> record
     this.lastActivity = 0;
     this.version = 0; // bumps whenever records change; keys the stats cache
@@ -97,7 +100,7 @@ class LocalUsage extends EventEmitter {
     let changed = false;
     for (const { p, size } of files) {
       let st = this.files.get(p);
-      if (!st || size < st.offset) st = { offset: 0, partial: '' };
+      if (!st || size < st.offset) st = { offset: 0, partial: '', decoder: new StringDecoder('utf8') };
       if (size > st.offset) changed = (await this.readChunk(p, st, size)) || changed;
       this.files.set(p, st);
     }
@@ -108,30 +111,28 @@ class LocalUsage extends EventEmitter {
 
   async readChunk(p, st, size) {
     let fh;
+    let changed = false;
     try {
       fh = await fs.promises.open(p, 'r');
-      let changed = false;
+      const buf = Buffer.alloc(Math.min(READ_SLICE, size - st.offset));
       let sinceYield = 0;
       while (st.offset < size) {
-        const len = Math.min(READ_SLICE, size - st.offset);
-        const buf = Buffer.alloc(len);
-        const { bytesRead } = await fh.read(buf, 0, len, st.offset);
+        const { bytesRead } = await fh.read(buf, 0, Math.min(buf.length, size - st.offset), st.offset);
         if (!bytesRead) break;
         st.offset += bytesRead;
-        const lines = (st.partial + buf.toString('utf8', 0, bytesRead)).split('\n');
-        st.partial = lines.pop() || '';
+        // The decoder keeps a character that was split between two slices.
+        const lines = (st.partial + st.decoder.write(buf.subarray(0, bytesRead))).split('\n');
+        st.partial = lines.pop();
         for (const line of lines) {
           if (this.ingest(line)) changed = true;
           sinceYield += line.length;
           if (sinceYield > YIELD_EVERY) { sinceYield = 0; await new Promise((r) => setImmediate(r)); }
         }
       }
-      return changed;
-    } catch {
-      return false;
-    } finally {
+    } catch { /* the rest is read in the next scan */ } finally {
       if (fh) await fh.close().catch(() => {});
     }
+    return changed;
   }
 
   ingest(line) {
@@ -196,7 +197,8 @@ class LocalUsage extends EventEmitter {
     // 7 daily buckets ending today
     const days = [];
     for (let i = 6; i >= 0; i--) {
-      const d = new Date(startOfToday.getTime() - i * 24 * HOUR);
+      const d = new Date(startOfToday);
+      d.setDate(d.getDate() - i); // not 24 hours each: days change length with daylight saving
       days.push({ date: localDate(d), start: d.getTime(), ...LocalUsage.empty() });
     }
     // 24 hourly buckets for the sparkline
