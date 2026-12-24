@@ -34,6 +34,7 @@ class AccountMonitor extends EventEmitter {
     this.backoff = 1;
     this.lastPoll = 0;
     this.polling = false;
+    this.stopped = false;
     this.watchers = [];
     this.scanTimer = null;
     this.liveTimer = null;
@@ -49,6 +50,7 @@ class AccountMonitor extends EventEmitter {
   }
 
   stop() {
+    this.stopped = true;
     clearTimeout(this.timer);
     clearTimeout(this.scanTimer);
     clearTimeout(this.liveTimer);
@@ -93,6 +95,7 @@ class AccountMonitor extends EventEmitter {
 
   async scanLocal(fromWatch) {
     const changed = await this.local_.scan();
+    if (this.stopped) return;
     this.local = this.local_.stats(this.windowStarts());
     if (changed || !fromWatch) this.emit('change');
     // New activity: pull fresh numbers from the API soon (throttled).
@@ -112,7 +115,7 @@ class AccountMonitor extends EventEmitter {
   }
 
   async poll(force) {
-    if (this.polling) return;
+    if (this.polling || this.stopped) return;
     this.polling = true;
     this.lastPoll = Date.now();
     const opts = { allowRefresh: !!this.settings.autoRefreshTokens };
@@ -131,7 +134,9 @@ class AccountMonitor extends EventEmitter {
         }
       }
       const prev = this.usage;
-      this.usage = await api.fetchUsage(dir, opts);
+      const usage = await api.fetchUsage(dir, opts);
+      if (this.stopped) return; // removed or restarted meanwhile
+      this.usage = usage;
       // With shared history the transcripts can't tell accounts apart, so "in use" comes
       // from this account's own limits going up between polls.
       if (prev && prev.fetchedAt && Date.now() - prev.fetchedAt < 15 * 60 * 1000) {
@@ -157,8 +162,10 @@ class AccountMonitor extends EventEmitter {
       else if (e.status !== 401) this.backoff = Math.min(this.backoff * 1.5, 5);
     } finally {
       this.polling = false;
-      this.emit('change');
-      this.schedule();
+      if (!this.stopped) {
+        this.emit('change');
+        this.schedule();
+      }
     }
   }
 
