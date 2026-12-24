@@ -195,16 +195,13 @@ function renderOverview() {
       <div class="row"><button class="btn primary" data-act="add">${ICONS.plus}Add account</button><button class="btn" data-act="discover">${ICONS.search}Scan again</button></div></div>`);
     return;
   }
-  const ok = list.filter((a) => a.usage);
+  const ok = list.filter((a) => a.usage && Fmt.signedIn(a));
   const active = list.filter((a) => a.active).length;
   const groups = historyGroups(list);
   const tokensToday = groups.reduce((s, g) => s + (g.local ? g.local.today.total : 0), 0);
   const tokensWeek = groups.reduce((s, g) => s + (g.local ? g.local.week.total : 0), 0);
-  const hottest = ok.reduce((best, a) => (a.usage.session && (!best || a.usage.session.percent > best.usage.session.percent) ? a : best), null);
-  const coolest = ok.reduce((best, a) => {
-    const p = Math.max(a.usage.session ? a.usage.session.percent : 0, a.usage.weekly ? a.usage.weekly.percent : 0);
-    return !best || p < best.p ? { a, p } : best;
-  }, null);
+  const hottest = Fmt.busiestSession(list);
+  const coolest = Fmt.mostHeadroom(list);
 
   const ids = list.map((a) => a.id).join(',');
   if (main.dataset.ids !== ids || !$('#ovGrid')) {
@@ -217,7 +214,7 @@ function renderOverview() {
   setHTML($('#ovTiles'), `
       <div class="tile"><div class="k">${ICONS.user}Accounts</div><div class="v num">${list.length}<small>${ok.length} online</small></div><div class="h">${planSummary(list)}</div></div>
       <div class="tile"><div class="k">${ICONS.gauge}Busiest session</div><div class="v num">${hottest ? Fmt.pct(hottest.usage.session.percent) + '<small>%</small>' : '–'}</div><div class="h">${hottest ? E(hottest.label) + ' · resets in <span data-reset="' + E(hottest.usage.session.resetsAt || '') + '"></span>' : 'No data yet'}</div></div>
-      <div class="tile"><div class="k">${ICONS.bolt}Most headroom</div><div class="v num">${coolest ? Fmt.pct(100 - coolest.p) + '<small>% left</small>' : '–'}</div><div class="h">${coolest ? E(coolest.a.label) : 'No data yet'}</div></div>
+      <div class="tile"><div class="k">${ICONS.bolt}Most headroom</div><div class="v num">${coolest ? Fmt.pct(Math.max(0, 100 - coolest.p)) + '<small>% left</small>' : '–'}</div><div class="h">${coolest ? E(coolest.a.label) : 'No data yet'}</div></div>
       <div class="tile"><div class="k">${ICONS.cal}Tokens today</div><div class="v num">${Fmt.tokens(tokensToday)}</div><div class="h">${Fmt.tokens(tokensWeek)} this week · all accounts</div></div>`);
   for (const a of list) setHTML(main.querySelector(`[data-slot="${a.id}"]`), card(a));
 }
@@ -605,6 +602,7 @@ async function openLaunchModal(id) {
       $('#ffilter', m).value = '';
       drawList();
       drawFoot();
+      $('#fgo', m).focus(); // so Enter opens it instead of browsing again
     }
   };
   m.ondblclick = (e) => { if (e.target.closest('.folder-row')) launch(); };
@@ -827,7 +825,11 @@ $('#btnPin').onclick = async () => {
 document.addEventListener('keydown', (e) => {
   if (e.ctrlKey && e.key.toLowerCase() === 'r') { e.preventDefault(); $('#btnRefreshAll').click(); }
   if (e.key === 'Escape' && !$('#modal').hidden) { $('#modal').hidden = true; $('#modal').innerHTML = ''; }
-  if (e.key === 'Enter' && !$('#modal').hidden) { const g = $('#fgo'); if (g && !g.disabled) { e.preventDefault(); g.click(); } }
+  if (e.key === 'Enter' && !$('#modal').hidden) {
+    const g = $('#fgo');
+    // Enter on a focused button, such as Cancel, presses that button.
+    if (g && !g.disabled && !e.target.closest('button')) { e.preventDefault(); g.click(); }
+  }
 });
 
 // While the window is hidden (tray) or minimized, keep the data but skip drawing it.

@@ -4,6 +4,7 @@ const { app, BrowserWindow, ipcMain, Tray, Menu, nativeImage, Notification, dial
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
+const { duration } = require('./core/duration');
 const { spawn } = require('child_process');
 const { Store, isDefaultDir, newManagedDir, DEFAULT_DIR } = require('./core/store');
 const sharing = require('./core/sharing');
@@ -192,8 +193,9 @@ function updateTray(accounts) {
   for (const a of accounts) {
     const s = a.usage && a.usage.session ? Math.round(a.usage.session.percent) : null;
     const w = a.usage && a.usage.weekly ? Math.round(a.usage.weekly.percent) : null;
-    if (s != null) max = Math.max(max || 0, s);
-    if (w != null) max = Math.max(max || 0, w);
+    const old = a.status === 'signed_out' || a.status === 'expired'; // its data says nothing about now
+    if (s != null && !old) max = Math.max(max || 0, s);
+    if (w != null && !old) max = Math.max(max || 0, w);
     const state = a.status === 'ok' ? `S ${s ?? '–'}% · W ${w ?? '–'}%` : a.status.replace('_', ' ');
     lines.push(`${a.label}: ${state}`);
   }
@@ -244,10 +246,7 @@ function formatReset(iso) {
   if (!iso) return 'soon';
   const ms = Date.parse(iso) - Date.now();
   if (ms <= 0) return 'now';
-  const h = Math.floor(ms / 3600000);
-  const m = Math.round((ms % 3600000) / 60000);
-  if (h >= 24) return `in ${Math.floor(h / 24)}d ${h % 24}h`;
-  return h ? `in ${h}h ${m}m` : `in ${m}m`;
+  return 'in ' + duration(ms);
 }
 
 // ---------- monitors ----------

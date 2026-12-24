@@ -21,6 +21,9 @@ All notable changes to Tally are listed here. The format follows [Keep a Changel
 - An account whose sign-in was revoked now shows "Log in" instead of an error.
 - Turning Tally off in the startup apps of Windows is now respected.
 - Linking an account to the shared history no longer deletes a clashing file that has the same size but different content. It now goes to the backup folder like any other clash.
+- "Busiest session", "Most headroom", the number of accounts online and the tray icon no longer use old data of accounts that are signed out, or of a window that already reset.
+- Pressing Enter on "Cancel" in a dialog now cancels.
+- Times and amounts no longer read "1h 60m", "1000K" or "Resets in resetting…".
 - Removing an account or changing shared history while its usage was being fetched no longer leaves a hidden monitor polling in the background.
 - Weekly limits for a single model or surface now show its name instead of `[object Object]`.
 - Dialogs no longer cover the title bar, so the minimize, maximize and close buttons stay visible and usable. "Open Claude Code" also fits in the smallest window.
