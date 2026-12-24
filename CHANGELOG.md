@@ -19,6 +19,7 @@ All notable changes to Tally are listed here. The format follows [Keep a Changel
 - Weekly limits for a single model or surface now show its name instead of `[object Object]`.
 - Accounts no longer get stuck on "Usage service asked to slow down". When Anthropic refuses a check, Tally waits longer each time (10 to 30 minutes) and says when it will try again. Restarting Tally or pressing refresh no longer cuts the wait short.
 - "Updated" now shows the age of the oldest data on screen.
+- When the weekly limits of two models pass the alert level together, both now alert.
 
 ## [1.0.0] - 2026-12-23
 

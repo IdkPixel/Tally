@@ -42,3 +42,10 @@ test('an account without saved data starts silently', (t) => {
   monitor.emit('usage', usage(97));
   assert.deepEqual(shown, [[97, 95]]);
 });
+
+test('two model limits that pass the level together both alert', (t) => {
+  const { monitor, shown } = setup(t, usage(10));
+  const model = (label, percent) => ({ kind: 'weekly_scoped', label, percent, resetsAt });
+  monitor.emit('usage', { limits: [model('Weekly · Opus', 85), model('Weekly · Sonnet', 88)] });
+  assert.deepEqual(shown, [[85, 80], [88, 80]]);
+});

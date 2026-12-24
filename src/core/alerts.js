@@ -7,7 +7,7 @@ function newLevels(seen, accountId, usage, warnAt) {
   const levels = [...new Set([warnAt, 95, 100])].sort((a, b) => a - b);
   const out = [];
   for (const l of usage.limits) {
-    const key = accountId + '|' + l.kind + '|' + (l.resetsAt || '');
+    const key = accountId + '|' + l.kind + '|' + l.label + '|' + (l.resetsAt || '');
     const hit = levels.filter((v) => l.percent >= v).pop() || 0;
     if (hit <= (seen.get(key) || 0)) continue;
     seen.set(key, hit);
