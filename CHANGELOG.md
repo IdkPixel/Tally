@@ -4,6 +4,9 @@ All notable changes to Tally are listed here. The format follows [Keep a Changel
 
 ## [Unreleased]
 
+### Added
+- Emails are hidden: only the @ and the domain are shown, for example `••••••@gmail.com`. Click one to show it in full, and again to hide it. An email inside an organization name is hidden too.
+
 ### Fixed
 - Linking an account to the shared history no longer deletes a clashing file that has the same size but different content. It now goes to the backup folder like any other clash.
 

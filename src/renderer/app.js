@@ -4,6 +4,7 @@ const PALETTE = ['#FF8A5B', '#8B7CFF', '#3DD6B5', '#FFC857', '#5BB8FF', '#FF6FA8
 const MODEL_COLORS = { Opus: '#8B7CFF', Sonnet: '#FF8A5B', Haiku: '#3DD6B5', Fable: '#FFC857', Other: '#6c6c7e' };
 
 const state = { accounts: [], settings: {}, view: 'overview', detailId: null };
+const shownEmails = new Set(); // account ids whose email the user clicked to see
 let ANIM = 'fade-in'; // entrance animation only on full renders
 const $ = (sel, root = document) => root.querySelector(sel);
 const main = $('#main');
@@ -35,6 +36,11 @@ const ICONS = {
 
 // ---------- helpers ----------
 function acc(id) { return state.accounts.find((a) => a.id === id); }
+function privateText(a, s) { return shownEmails.has(a.id) ? String(s || '') : Fmt.maskEmail(s); }
+function emailButton(a) {
+  const shown = shownEmails.has(a.id);
+  return `<button class="email-toggle" data-email="${a.id}" title="${shown ? 'Hide email' : 'Show email'}" aria-pressed="${shown}">${E(privateText(a, a.profile.email))}</button>`;
+}
 function colorFor(a, p, meter) { return Fmt.level(p, meter) || a.color; }
 
 function ring(p, color, size = 74, stroke = 7) {
@@ -166,7 +172,7 @@ function renderSidebar() {
     const tip = tipHtml(E(a.label), [
       [colorFor(a, s, meter), 'Session', s == null ? '–' : Fmt.pct(s) + '%'],
       [colorFor(a, w, meter), 'Weekly', w == null ? '–' : Fmt.pct(w) + '%'],
-    ], E(a.profile && a.profile.email || a.configDir));
+    ], E(a.profile && a.profile.email ? privateText(a, a.profile.email) : a.configDir));
     return `<button class="side-acc ${state.view === 'detail' && state.detailId === a.id ? 'active' : ''}" data-open="${a.id}" ${tipAttr(tip)}>
       ${avatar(a, 30)}
       <div class="meta"><div class="name">${E(a.label)}${a.active ? '<i class="dot-live"></i>' : ''}</div><div class="sub">${E(sub)}</div></div>
@@ -225,7 +231,7 @@ function card(a) {
   const s = u && u.session;
   const w = u && u.weekly;
   const others = u ? u.limits.filter((l) => l !== s && l.kind !== (s && s.kind) && l.kind !== (w && w.kind)) : [];
-  const email = a.profile && a.profile.email ? a.profile.email : a.configDir;
+  const email = a.profile && a.profile.email ? emailButton(a) : E(a.configDir);
   const body = stateBlock(a) || `
     ${errorLine(a)}
     <div class="rings">
@@ -239,7 +245,7 @@ function card(a) {
     ${others.length ? `<div class="bars">${others.map((l) => `<div class="bar-row"><div class="top"><span>${E(l.label)}</span><b class="num">${Fmt.pct(l.percent)}%</b></div>${bar(l.percent, colorFor(a, l.percent, meter), limitTip(l.label, l, colorFor(a, l.percent, meter)))}</div>`).join('')}</div>` : ''}`;
   return `<div class="card ${ANIM}" style="--c:${a.color}" data-open="${a.id}">
     <div class="card-head">${avatar(a)}
-      <div class="card-title"><div class="name">${E(a.label)}${a.active ? '<span class="badge live"><i class="dot-live"></i>Live</span>' : ''}</div><div class="email">${E(email)}</div></div>
+      <div class="card-title"><div class="name">${E(a.label)}${a.active ? '<span class="badge live"><i class="dot-live"></i>Live</span>' : ''}</div><div class="email">${email}</div></div>
       ${planBadge(a)}
     </div>
     ${body}
@@ -277,7 +283,7 @@ function renderDetail(full) {
   const w = u && u.weekly;
   setHTML($('#detailHead'), `<div style="display:flex;align-items:center;gap:14px">${avatar(a, 52)}
       <div><h1 style="display:flex;align-items:center;gap:10px">${E(a.label)} ${planBadge(a)}${a.active ? '<span class="badge live"><i class="dot-live"></i>Live</span>' : ''}</h1>
-      <p>${E(a.profile && a.profile.email || 'Not signed in')}${a.profile && a.profile.orgName ? ' · ' + E(a.profile.orgName) : ''}</p></div></div>
+      <p>${a.profile && a.profile.email ? emailButton(a) : 'Not signed in'}${a.profile && a.profile.orgName ? ' · ' + E(privateText(a, a.profile.orgName)) : ''}</p></div></div>
     <div style="display:flex;gap:8px">
       <button class="btn" data-act="refresh" data-id="${a.id}">${ICONS.refresh}Refresh</button>
       <button class="btn primary" data-act="terminal" data-id="${a.id}">${ICONS.terminal}Open Claude Code</button>
@@ -540,7 +546,7 @@ async function openLaunchModal(id) {
   };
 
   m.innerHTML = `<div class="modal launch">
-    <div style="display:flex;align-items:center;gap:12px;margin-bottom:4px">${avatar(a, 36)}<div><h2>Open Claude Code</h2><div class="hint" style="margin:0">${E(a.label)} · ${E(a.profile && a.profile.email || '')}</div></div></div>
+    <div style="display:flex;align-items:center;gap:12px;margin-bottom:4px">${avatar(a, 36)}<div><h2>Open Claude Code</h2><div class="hint" style="margin:0">${E(a.label)}${a.profile && a.profile.email ? ' · ' + emailButton(a) : ''}</div></div></div>
     <p>Choose the folder to work in. Chats are saved per folder, so opening the same folder keeps its history.</p>
     <div class="row-inline" style="margin-bottom:10px">
       <input class="input" id="ffilter" placeholder="Filter folders…"/>
@@ -693,6 +699,16 @@ function toast(msg, ms = 2600) {
 
 // ---------- events ----------
 document.addEventListener('click', async (e) => {
+  const mail = e.target.closest('[data-email]');
+  if (mail) {
+    const a = acc(mail.dataset.email);
+    if (!a) return;
+    if (!shownEmails.delete(a.id)) shownEmails.add(a.id);
+    if (mail.closest('#modal')) mail.outerHTML = emailButton(a); // render() does not redraw dialogs
+    render(false);
+    return;
+  }
+
   const nav = e.target.closest('.nav-item');
   if (nav) { go(nav.dataset.view); return; }
 
