@@ -39,8 +39,8 @@ jobs:
           $v = (Get-Content package.json -Raw | ConvertFrom-Json).version
           if ("v$v" -ne $env:TAG) { throw "Tag $env:TAG does not match package.json version $v" }
 
-      - name: Build installer and portable exe
-        run: npx electron-builder --win --publish never
+      - name: Build installer and Tally.exe
+        run: npm run dist
 
       - name: Checksums
         shell: pwsh

@@ -12,8 +12,12 @@ A desktop app for Windows that monitors several Claude Code subscription account
 
 Download the latest build from **[Releases](https://github.com/iSixyy/tally/releases/latest)**:
 
-- `Tally-Setup-x.y.z.exe`: installer.
-- `Tally-x.y.z-portable.exe`: single file, no install.
+| File | Best for |
+|---|---|
+| `Tally-Setup-x.y.z.exe` | Installing it like any app: smaller download, Start Menu shortcut, uninstaller. |
+| `Tally.exe` | No install: keep the file wherever you like and open it. It is bigger (not compressed), so it opens in about a second. To update, quit Tally from the tray icon and replace the file. |
+
+Both are the same app. Accounts, settings and chats are stored outside the program, so you can switch between them at any time and keep everything.
 
 Requirements: Windows 10 or 11, and [Claude Code](https://docs.claude.com/en/docs/claude-code) signed in with a Claude subscription.
 
@@ -70,7 +74,7 @@ After switching accounts, **Continue last** and **Pick a chat** show the same co
 npm ci
 npm start        # run the app
 npm run check    # lint + unit tests
-npm run dist     # build the installer and portable exe into dist/
+npm run dist     # build the installer and Tally.exe into dist/
 ```
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the project layout and the release process.

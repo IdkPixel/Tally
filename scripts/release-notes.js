@@ -15,8 +15,10 @@ if (start >= 0) {
 }
 const install = [
   '### Download',
-  '- **Tally-Setup-' + tag + '.exe**: installer (Start Menu shortcut, uninstaller).',
-  '- **Tally-' + tag + '-portable.exe**: single file, no install.',
+  'Pick the one you prefer. Both are the same app and use the same accounts and settings.',
+  '',
+  '- **Tally-Setup-' + tag + '.exe**: installer. Smaller download, Start Menu shortcut and an uninstaller.',
+  '- **Tally.exe**: a single file, nothing to install. It is bigger because it is not compressed, so it opens in about a second. To update, quit Tally and replace the file.',
   '',
   'The builds are not code-signed yet, so Windows SmartScreen may warn on first launch. Choose **More info → Run anyway**. You can compare the file against `SHA256SUMS.txt`.',
 ].join('\n');
