@@ -149,6 +149,11 @@ test('says which account a chat belongs to and which chat it was copied from', a
   const list = await listSessions([main, second]);
   assert.deepEqual(list.map((s) => [s.id, s.ownerId, s.copyOf]), [[uuid(3), null, null], [uuid(2), 'second', uuid(1)], [uuid(1), 'main', null]]);
   assert.ok(!JSON.stringify(list).includes(uuid(92)), 'the account identifier stays in the core');
+  assert.deepEqual(list.map((x) => x.ownerGone), [true, false, false]);
+
+  fs.rmSync(path.join(second.configDir, '.claude.json')); // signed out: whose chats are missing is unknown
+  write(path.join(second.configDir, '.claude.json'), '{}');
+  assert.deepEqual((await listSessions([main, second])).map((x) => x.ownerGone), [false, false, false]);
 });
 
 test('a copy takes the name of its original unless it has its own', () => {
@@ -160,5 +165,6 @@ test('a copy takes the name of its original unless it has its own', () => {
 });
 
 test('the export marks copies with their account', () => {
+  assert.match(exportText([{ id: uuid(1), name: 'Shop', ownerGone: true, folder: 'D:\\Shop', folderExists: true }]), /^Shop \(account not in Tally\)\r\n/);
   assert.match(exportText([{ id: uuid(2), name: 'Shop', copyOf: uuid(1), owner: 'Work', folder: 'D:\\Shop', folderExists: true }]), /^Shop \(copy, Work\)\r\n/);
 });

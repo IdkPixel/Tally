@@ -423,7 +423,7 @@ function renderActivity() {
 
 // ---------- sessions ----------
 const SESSIONS_SHOWN = 30;
-const sess = { list: null, filter: '', all: false, loading: false };
+const sess = { list: null, filter: '', all: false, loading: false, expanded: new Set() };
 
 async function loadSessions() {
   if (sess.loading) return;
@@ -451,30 +451,41 @@ function renderSessions(full) {
 
 const copyLine = (s, what, text) => `<span class="sess-line"><span class="path">${E(text)}</span><button class="icon-btn sess-copy" title="Copy ${what}" data-act="${what === 'folder' ? 'sesscopyfolder' : 'sesscopycommand'}" data-id="${s.id}">${ICONS.copy}</button></span>`;
 
-// Whose chat it is. A copy says so, also when its original is gone.
-function ownerTag(s) {
+// Whose chat it is, and if it is a copy, unless it took the place of its original.
+function ownerTag(s, replaces) {
   const a = acc(s.ownerId);
-  const text = [s.copyOf ? 'Copy' : '', a ? a.label : ''].filter(Boolean).join(' · ');
+  const text = [s.copyOf && !replaces ? 'Copy' : '', a ? a.label : s.ownerGone ? 'Account not in Tally' : ''].filter(Boolean).join(' · ');
   return text ? `<em class="sess-owner"${a ? ` style="--c:${E(a.color)}"` : ''}>${E(text)}</em>` : '';
 }
 
-function sessionRow(s) {
+function sessionRow(s, { indent = false, earlier = 0 } = {}) {
   const by = s.open && acc(s.open.accountId);
   const right = s.open
     ? `<span class="badge live"><i class="dot-live"></i>${by ? E(by.label) : 'Open'}${s.open.status === 'busy' ? ' · working' : ''}</span>`
     : s.folderExists ? `<button class="btn" data-act="sesscontinue" data-id="${s.id}">${ICONS.terminal}Continue</button>`
       : '<span class="hint" style="margin:0">Folder not found</span>';
-  return `<div class="sess-row ${s.isCopy ? 'copy' : ''}">
+  const shown = sess.expanded.has(s.id);
+  const toggle = earlier ? `<button class="sess-earlier" data-act="sessearlier" data-id="${s.id}">${shown ? 'Hide' : 'Show'} ${earlier} earlier version${earlier === 1 ? '' : 's'}</button>` : '';
+  return `<div class="sess-row ${indent ? 'copy' : ''}">
     <span class="fi">${ICONS.chat}</span>
-    <div class="fm"><b><span class="sess-title">${E(sessionTitle(s))}</span>${ownerTag(s)}<button class="icon-btn sess-edit" title="Rename" data-act="sessrename" data-id="${s.id}">${ICONS.edit}</button></b>${copyLine(s, 'folder', s.folder)}${copyLine(s, 'command', s.command)}</div>
+    <div class="fm"><b><span class="sess-title">${E(sessionTitle(s))}</span>${ownerTag(s, earlier > 0)}<button class="icon-btn sess-edit" title="Rename" data-act="sessrename" data-id="${s.id}">${ICONS.edit}</button></b>${copyLine(s, 'folder', s.folder)}${copyLine(s, 'command', s.command)}${toggle}</div>
     <span class="fs">${Fmt.ago(s.lastUsed)}<br/>${Fmt.bytes(s.size)}</span>
     <div class="sess-go">${right}</div>
   </div>`;
 }
 
-function filteredSessions() {
+const members = (g) => [g.head, ...g.copies, ...g.earlier];
+
+// A chat and its copies are found together.
+function filteredGroups() {
   const q = sess.filter.trim().toLowerCase();
-  return (sess.list || []).filter((s) => !q || [s.name, s.title, s.folder].some((t) => t && t.toLowerCase().includes(q)));
+  return Fmt.groupCopies(sess.list || [])
+    .filter((g) => !q || members(g).some((s) => [s.name, s.title, s.folder].some((t) => t && t.toLowerCase().includes(q))));
+}
+
+function groupRows(g) {
+  const earlier = sess.expanded.has(g.head.id) ? g.earlier : [];
+  return sessionRow(g.head, { earlier: g.earlier.length }) + [...g.copies, ...earlier].map((s) => sessionRow(s, { indent: true })).join('');
 }
 
 async function copySession(id, what) {
@@ -488,7 +499,7 @@ async function copySession(id, what) {
 }
 
 async function exportSessions() {
-  const r = await tally.exportSessions(filteredSessions().map((s) => s.id));
+  const r = await tally.exportSessions(filteredGroups().flatMap(members).map((s) => s.id));
   if (r.ok) toast(`${r.count} chat${r.count === 1 ? '' : 's'} exported`);
   else if (r.error) toast(r.error, 4000);
 }
@@ -498,19 +509,15 @@ function renderSessionList() {
   if (!el) return;
   if (!sess.list) { setHTML(el, '<div class="panel"><div class="hint" style="margin:0">Loading chats…</div></div>'); return; }
   const q = sess.filter.trim().toLowerCase();
-  const list = filteredSessions();
-  const all = Fmt.withCopies(list);
+  const groups = filteredGroups();
   // A chat and its copies stay together, so they are all listed as open if one of them is.
-  const groups = [];
-  for (const s of all) if (s.isCopy) groups[groups.length - 1].push(s); else groups.push([s]);
-  const open = groups.filter((g) => g.some((s) => s.open)).flat();
-  const rest = groups.filter((g) => !g.some((s) => s.open)).flat();
-  let cut = sess.all || q ? rest.length : SESSIONS_SHOWN;
-  while (cut < rest.length && rest[cut].isCopy) cut++;
-  const shown = rest.slice(0, cut);
+  const isOpen = (g) => members(g).some((s) => s.open);
+  const open = groups.filter(isOpen);
+  const rest = groups.filter((g) => !isOpen(g));
+  const shown = sess.all || q ? rest : rest.slice(0, SESSIONS_SHOWN);
   const more = rest.length - shown.length;
-  setHTML(el, `${open.length ? `<div class="panel"><h3>Open now <span>${open.filter((s) => s.open).length}</span></h3>${open.map(sessionRow).join('')}</div>` : ''}
-    <div class="panel"><h3>Recent <span>${rest.length}</span></h3>${shown.map(sessionRow).join('') || `<div class="hint" style="margin:0">${q ? 'No chat matches.' : 'No saved chats yet.'}</div>`}
+  setHTML(el, `${open.length ? `<div class="panel"><h3>Open now <span>${open.flatMap(members).filter((s) => s.open).length}</span></h3>${open.map(groupRows).join('')}</div>` : ''}
+    <div class="panel"><h3>Recent <span>${rest.length}</span></h3>${shown.map(groupRows).join('') || `<div class="hint" style="margin:0">${q ? 'No chat matches.' : 'No saved chats yet.'}</div>`}
       ${more ? `<div style="text-align:center;margin-top:12px"><button class="btn" data-act="sessall">Show ${more} more</button></div>` : ''}</div>`);
 }
 
@@ -528,12 +535,12 @@ function openSessionModal(id) {
     <p>Choose the account to continue with. It opens in <span class="path">${E(s.folder)}</span></p>
     <div class="folder-list">${list.map((a) => {
       const left = Fmt.headroom(a.usage);
-      const tag = !owner ? '' : a.id === owner.id ? '<em>This chat</em>' : '<em class="warn">Makes a copy</em>';
+      const tag = !owner && !s.ownerGone ? '' : owner && a.id === owner.id ? '<em>This chat</em>' : '<em class="warn">Makes a copy</em>';
       return `<button class="folder-row" data-acc="${a.id}" ${a.status === 'signed_out' ? 'disabled' : ''}>${avatar(a, 32)}
         <span class="fm"><b>${E(a.label)}${tag}</b><span>${E(a.profile && a.profile.plan ? a.profile.plan.name : '')}</span></span>
         <span class="fs">${SIGN_IN[a.status] ? SIGN_IN[a.status] : left == null ? 'No limit data' : `<b>${Fmt.pct(Math.max(0, left))}%</b> left`}</span></button>`;
     }).join('')}</div>
-    ${owner && list.length > 1 ? `<div class="hint" style="margin:14px 0 0">This chat belongs to <b>${E(owner.label)}</b>. If you write in it with another account, Claude Code continues in a copy, and the new messages are only saved there.</div>` : ''}
+    ${s.ownerGone || (owner && list.length > 1) ? `<div class="hint" style="margin:14px 0 0">This chat belongs to ${owner ? `<b>${E(owner.label)}</b>` : 'an account that is not in Tally'}. If you write in it with another account, Claude Code continues in a copy, and the new messages are only saved there.</div>` : ''}
     <div class="hint" style="margin:14px 0 0">This chat takes ${Fmt.bytes(s.size)}. Continuing a long chat uses more of the account's limit, because Claude reads it again.</div>
     <div class="modal-actions"><button class="btn" data-act="mclose">Cancel</button></div></div>`;
   m.hidden = false;
@@ -878,6 +885,7 @@ document.addEventListener('click', async (e) => {
       case 'sessrename': openRenameModal(id); break;
       case 'sesscopyfolder': copySession(id, 'folder'); break;
       case 'sesscopycommand': copySession(id, 'command'); break;
+      case 'sessearlier': if (!sess.expanded.delete(id)) sess.expanded.add(id); renderSessionList(); break;
       case 'sessexport': exportSessions(); break;
       case 'sessall': sess.all = true; renderSessionList(); break;
       case 'pickwork': { const p = await tally.pickWorkDir(); if (p) $('#fWork').value = p; break; }

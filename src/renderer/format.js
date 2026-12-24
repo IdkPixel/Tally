@@ -53,26 +53,32 @@ const Fmt = {
     const rank = (a) => (a.status === 'signed_out' ? -3 : a.status === 'expired' ? -2 : this.headroom(a.usage) ?? -1);
     return [...accounts].sort((a, b) => rank(b) - rank(a));
   },
-  // Puts the copies of a chat right after it, where the most recent of them would be.
-  withCopies(list) {
+  // Groups each chat with its copies, where the most recent of them would be. When the
+  // account of a chat is not in Tally and the chat was continued in a copy, the copy takes
+  // its place and the chat goes to `earlier`.
+  groupCopies(list) {
     const byId = new Map(list.map((s) => [s.id, s]));
-    const rootOf = (s) => {
-      const visited = new Set();
-      let r = s;
-      while (byId.has(r.copyOf)) {
-        if (visited.has(r.id)) return s;
-        visited.add(r.id);
-        r = byId.get(r.copyOf);
+    const ancestors = (s) => {
+      const out = [];
+      for (let p = byId.get(s.copyOf); p; p = byId.get(p.copyOf)) {
+        if (p === s || out.includes(p)) return [];
+        out.push(p);
       }
-      return r;
+      return out;
     };
+    const continued = new Set(list.filter((s) => !s.ownerGone).flatMap(ancestors));
     const groups = new Map();
     for (const s of list) {
-      const root = rootOf(s);
-      if (!groups.has(root.id)) groups.set(root.id, []);
-      if (s !== root) groups.get(root.id).push({ ...s, isCopy: true });
+      const root = ancestors(s).pop() || s;
+      if (!groups.has(root)) groups.set(root, []);
+      groups.get(root).push(s);
     }
-    return [...groups].flatMap(([id, copies]) => [{ ...byId.get(id), isCopy: false }, ...copies]);
+    return [...groups].map(([root, members]) => {
+      const earlier = members.filter((s) => s.ownerGone && !s.open && continued.has(s));
+      const left = members.filter((s) => !earlier.includes(s));
+      const head = left.includes(root) ? root : left[0];
+      return { head, copies: left.filter((s) => s !== head), earlier };
+    });
   },
   ago(ts) {
     if (!ts) return 'never';

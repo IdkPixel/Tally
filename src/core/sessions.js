@@ -133,6 +133,7 @@ async function listSessions(accounts, options) {
   }
   const open = await openSessions(accounts, options);
   const owners = new Map(accounts.map((a) => [accountUuid(a), a.id]));
+  const allKnown = !owners.has(null); // a signed-out account could be the owner of any chat
   const seen = new Set();
   const out = [];
   for (const [root, accountIds] of roots) {
@@ -156,7 +157,7 @@ async function listSessions(accounts, options) {
           seen.add(file);
           if (!hit.info) continue;
           const { ownerUuid, ...info } = hit.info;
-          out.push({ id, ...info, ownerId: (ownerUuid && owners.get(ownerUuid)) || null, folderExists: isDir(info.folder), size: st.size, lastUsed: st.mtimeMs, accountIds, open: open.get(id) || null });
+          out.push({ id, ...info, ownerId: (ownerUuid && owners.get(ownerUuid)) || null, ownerGone: !!ownerUuid && allKnown && !owners.has(ownerUuid), folderExists: isDir(info.folder), size: st.size, lastUsed: st.mtimeMs, accountIds, open: open.get(id) || null });
         } catch { /* vanished */ }
       }
     }
@@ -184,12 +185,18 @@ function nameSessions(list, names) {
 
 const resumeCommand = (id) => 'claude --resume ' + id;
 
+function mark(s) {
+  const who = s.owner || (s.ownerGone ? 'account not in Tally' : '');
+  if (s.copyOf) return ` (copy${who ? ', ' + who : ''})`;
+  return s.ownerGone ? ` (${who})` : '';
+}
+
 // A plain list to keep outside Tally. The folder matters: a chat only resumes from its own.
 function exportText(list) {
   const named = list.filter((s) => s.name);
   const rest = list.filter((s) => !s.name);
   return [...named, ...rest].map((s) => [
-    String(s.name || s.title || 'Untitled').replace(/\s+/g, ' ').trim() + (s.copyOf ? ` (copy${s.owner ? ', ' + s.owner : ''})` : ''),
+    String(s.name || s.title || 'Untitled').replace(/\s+/g, ' ').trim() + mark(s),
     s.folder + (s.folderExists ? '' : ' (folder not found)'),
     resumeCommand(s.id),
     '',

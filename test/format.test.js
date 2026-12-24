@@ -37,9 +37,19 @@ test('accounts to continue with: most left first, the ones that need a sign-in l
   assert.equal(Fmt.byHeadroom(list).map((a) => a.id).join(), 'free,busy,new,expired,out');
 });
 
-test('copies of a chat are listed right after it, at the place of the newest one', () => {
-  const s = (id, copyOf) => ({ id, copyOf: copyOf || null });
-  const list = [s('copy2', 'copy1'), s('x'), s('copy1', 'orig'), s('lost', 'gone'), s('orig'), s('loopA', 'loopB'), s('loopB', 'loopA')];
-  const order = Fmt.withCopies(list).map((r) => (r.isCopy ? '-' : '') + r.id).join();
-  assert.equal(order, 'orig,-copy2,-copy1,x,lost,loopA,loopB');
+const chat = (id, copyOf, extra) => ({ id, copyOf: copyOf || null, ...extra });
+const layout = (list) => Fmt.groupCopies(list).map((g) => [g.head.id, ...g.copies.map((c) => '-' + c.id), ...g.earlier.map((c) => '~' + c.id)].join(' ')).join(', ');
+
+test('copies of a chat are listed under it, at the place of the newest one', () => {
+  const list = [chat('copy2', 'copy1'), chat('x'), chat('copy1', 'orig'), chat('lost', 'gone'), chat('orig'), chat('loopA', 'loopB'), chat('loopB', 'loopA')];
+  assert.equal(layout(list), 'orig -copy2 -copy1, x, lost, loopA, loopB');
+});
+
+test('once the account is not in Tally, the copy takes the place of its original', () => {
+  const gone = { ownerGone: true };
+  assert.equal(layout([chat('copy', 'orig'), chat('orig', null, gone)]), 'copy ~orig');
+  assert.equal(layout([chat('c3', 'c2'), chat('c2', 'orig', gone), chat('other', 'orig'), chat('orig', null, gone)]), 'c3 -other ~c2 ~orig');
+  assert.equal(layout([chat('alone', null, gone)]), 'alone', 'never continued: stays');
+  assert.equal(layout([chat('copy', 'orig', gone), chat('orig')]), 'orig -copy', 'a copy that was not continued stays');
+  assert.equal(layout([chat('copy', 'orig'), chat('orig', null, { ownerGone: true, open: {} })]), 'orig -copy', 'an open chat stays');
 });
