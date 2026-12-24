@@ -32,6 +32,7 @@ const ICONS = {
   plus: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
   import: '<svg viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>',
   edit: '<svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4zM13 7l4 4"/></svg>',
+  clear: '<svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></svg>',
   copy: '<svg viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4V5a1 1 0 0 1 1-1h10v1"/></svg>',
   export: '<svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>',
   chat: '<svg viewBox="0 0 24 24"><path d="M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-7l-5 4v-4H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2z"/></svg>',
@@ -436,14 +437,21 @@ async function loadSessions() {
 const folderName = (p) => p.split(/[\\/]/).filter(Boolean).pop() || p;
 const sessionTitle = (s) => s.name || s.title || folderName(s.folder);
 
+function setSessionFilter(text) {
+  sess.filter = text;
+  $('#sessClear').hidden = !text;
+  renderSessionList();
+}
+
 function renderSessions(full) {
   if (full || !$('#sessList')) {
     main._html = null;
     main.innerHTML = `<div class="page-head"><div><h1>Sessions</h1><p>Your saved chats. Continue any of them with the account you choose.</p></div></div>
-      <div class="row-inline ${ANIM}"><input class="input" id="sessFilter" placeholder="Search by name or folder…" value="${E(sess.filter)}"/>
+      <div class="row-inline ${ANIM}"><div class="search"><input class="input" id="sessFilter" placeholder="Search by name or folder…" value="${E(sess.filter)}"/>
+          <button class="icon-btn" id="sessClear" title="Clear search" data-act="sessclear" ${sess.filter ? '' : 'hidden'}>${ICONS.clear}</button></div>
         <button class="btn" data-act="sessexport" title="Save the listed chats as a .txt">${ICONS.export}Export</button></div>
       <div id="sessList"></div>`;
-    $('#sessFilter').oninput = (e) => { sess.filter = e.target.value; renderSessionList(); };
+    $('#sessFilter').oninput = (e) => setSessionFilter(e.target.value);
     loadSessions();
   }
   renderSessionList();
@@ -886,6 +894,7 @@ document.addEventListener('click', async (e) => {
       case 'sesscopyfolder': copySession(id, 'folder'); break;
       case 'sesscopycommand': copySession(id, 'command'); break;
       case 'sessearlier': if (!sess.expanded.delete(id)) sess.expanded.add(id); renderSessionList(); break;
+      case 'sessclear': $('#sessFilter').value = ''; setSessionFilter(''); $('#sessFilter').focus(); break;
       case 'sessexport': exportSessions(); break;
       case 'sessall': sess.all = true; renderSessionList(); break;
       case 'pickwork': { const p = await tally.pickWorkDir(); if (p) $('#fWork').value = p; break; }

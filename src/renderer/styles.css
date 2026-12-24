@@ -446,3 +446,7 @@ textarea.input { resize: vertical; min-height: 64px; }
 .folder-row .fm em.warn { background: rgba(255, 178, 74, 0.16); color: #ffcf8a; }
 .sess-earlier { align-self: flex-start; margin-top: 3px; font-size: 12px; color: var(--text-2); text-decoration: underline; text-underline-offset: 3px; }
 .sess-earlier:hover { color: var(--text); }
+.search { position: relative; flex: 1; display: flex; }
+.search .input { padding-right: 40px; }
+.search .icon-btn { position: absolute; right: 5px; top: 50%; width: 28px; height: 28px; transform: translateY(-50%); }
+.search .icon-btn[hidden] { display: none; }
