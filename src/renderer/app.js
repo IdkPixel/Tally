@@ -472,7 +472,12 @@ function filteredSessions() {
 
 async function copySession(id, what) {
   if (!await tally.copySession(id, what)) toast('That chat no longer exists.');
-  else toast(what === 'folder' ? 'Folder copied' : 'Command copied. Run it in the folder of the chat');
+  else {
+    const s = (sess.list || []).find((x) => x.id === id);
+    if (what === 'folder') toast('Folder copied');
+    else if (s && s.configDir) toast(`Command copied. Run it in the folder of the chat, with CLAUDE_CONFIG_DIR set to ${s.configDir}`, 8000);
+    else toast('Command copied. Run it in the folder of the chat');
+  }
 }
 
 async function exportSessions() {
@@ -496,27 +501,22 @@ function renderSessionList() {
       ${more ? `<div style="text-align:center;margin-top:12px"><button class="btn" data-act="sessall">Show ${more} more</button></div>` : ''}</div>`);
 }
 
-// Percentage left on the tightest limit; null while unknown.
-function headroom(a) {
-  const u = a.usage;
-  if (!u) return null;
-  return 100 - Math.max(u.session ? u.session.percent : 0, u.weekly ? u.weekly.percent : 0);
-}
+const SIGN_IN = { signed_out: 'Signed out', expired: 'Sign-in expired' };
 
 function openSessionModal(id) {
   const s = (sess.list || []).find((x) => x.id === id);
   if (!s) return;
   const m = $('#modal');
   const close = () => { m.hidden = true; m.innerHTML = ''; m.onclick = null; m.ondblclick = null; };
-  const list = state.accounts.filter((a) => s.accountIds.includes(a.id)).sort((a, b) => (headroom(b) ?? -1) - (headroom(a) ?? -1));
+  const list = Fmt.byHeadroom(state.accounts.filter((a) => s.accountIds.includes(a.id)));
   m.ondblclick = null;
   m.innerHTML = `<div class="modal"><h2>Continue “${E(sessionTitle(s))}”</h2>
     <p>Choose the account to continue with. It opens in <span class="path">${E(s.folder)}</span></p>
     <div class="folder-list">${list.map((a) => {
-      const left = headroom(a);
-      return `<button class="folder-row" data-acc="${a.id}">${avatar(a, 32)}
+      const left = Fmt.headroom(a.usage);
+      return `<button class="folder-row" data-acc="${a.id}" ${a.status === 'signed_out' ? 'disabled' : ''}>${avatar(a, 32)}
         <span class="fm"><b>${E(a.label)}</b><span>${E(a.profile && a.profile.plan ? a.profile.plan.name : '')}</span></span>
-        <span class="fs">${left == null ? 'No limit data' : `<b>${Fmt.pct(Math.max(0, left))}%</b> left`}</span></button>`;
+        <span class="fs">${SIGN_IN[a.status] ? SIGN_IN[a.status] : left == null ? 'No limit data' : `<b>${Fmt.pct(Math.max(0, left))}%</b> left`}</span></button>`;
     }).join('')}</div>
     <div class="hint" style="margin:14px 0 0">This chat takes ${Fmt.bytes(s.size)}. Continuing a long chat uses more of the account's limit, because Claude reads it again.</div>
     <div class="modal-actions"><button class="btn" data-act="mclose">Cancel</button></div></div>`;

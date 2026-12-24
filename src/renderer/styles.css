@@ -440,3 +440,4 @@ textarea.input { resize: vertical; min-height: 64px; }
 .sess-line { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .sess-row .sess-copy { width: 22px; height: 22px; flex-shrink: 0; }
 .sess-row .sess-copy svg { width: 13px; height: 13px; }
+.folder-row:disabled { opacity: 0.45; cursor: not-allowed; }

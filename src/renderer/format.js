@@ -41,6 +41,18 @@ const Fmt = {
     const d = new Date(iso);
     return d.toLocaleString('en-US', { weekday: 'short', hour: 'numeric', minute: '2-digit' });
   },
+  // Percentage left on the tightest limit; null while unknown. A window that already
+  // reset says nothing about now.
+  headroom(usage) {
+    const used = usage ? [usage.session, usage.weekly]
+      .filter((w) => w && !(w.resetsAt && Date.parse(w.resetsAt) <= Date.now())).map((w) => w.percent) : [];
+    return used.length ? Math.max(0, 100 - Math.max(...used)) : null;
+  },
+  // Most left first; accounts that need a sign-in go last, whatever their old data says.
+  byHeadroom(accounts) {
+    const rank = (a) => (a.status === 'signed_out' ? -3 : a.status === 'expired' ? -2 : this.headroom(a.usage) ?? -1);
+    return [...accounts].sort((a, b) => rank(b) - rank(a));
+  },
   ago(ts) {
     if (!ts) return 'never';
     const s = Math.max(0, Math.round((Date.now() - ts) / 1000));

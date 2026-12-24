@@ -464,14 +464,21 @@ function registerIpc() {
     openTerminal(acc, 'claude' + flag, folder);
     return { ok: true };
   });
-  const namedSessions = () => sessions.listSessions(store.accounts)
+  const namedSessions = async () => (await sessions.listSessions(store.accounts))
     .map((s) => ({ ...s, name: store.sessionNames[s.id] || null }));
 
-  ipcMain.handle('sessions:list', () => namedSessions().map((s) => ({ ...s, command: sessions.resumeCommand(s.id) })));
+  // configDir: only for chats that the default account can't open, where the command alone is not enough.
+  const configDirFor = (s) => {
+    const dirs = s.accountIds.map((id) => store.find(id)).filter(Boolean).map((a) => a.configDir);
+    return dirs.some(isDefaultDir) ? null : dirs[0] || null;
+  };
+
+  ipcMain.handle('sessions:list', async () => (await namedSessions())
+    .map((s) => ({ ...s, command: sessions.resumeCommand(s.id), configDir: configDirFor(s) })));
 
   // what: command | folder
-  ipcMain.handle('sessions:copy', (_e, { id, what }) => {
-    const s = namedSessions().find((x) => x.id === id);
+  ipcMain.handle('sessions:copy', async (_e, { id, what }) => {
+    const s = (await namedSessions()).find((x) => x.id === id);
     if (!s) return false;
     clipboard.writeText(what === 'folder' ? s.folder : sessions.resumeCommand(s.id));
     return true;
@@ -479,7 +486,7 @@ function registerIpc() {
 
   ipcMain.handle('sessions:export', async (_e, ids) => {
     const wanted = new Set(ids);
-    const list = namedSessions().filter((s) => wanted.has(s.id));
+    const list = (await namedSessions()).filter((s) => wanted.has(s.id));
     if (!list.length) return { ok: false, error: 'There is nothing to export.' };
     const r = await dialog.showSaveDialog(win, {
       title: 'Export sessions',
@@ -495,9 +502,9 @@ function registerIpc() {
     }
   });
 
-  ipcMain.handle('sessions:open', (_e, { id, accountId }) => {
+  ipcMain.handle('sessions:open', async (_e, { id, accountId }) => {
     // Looked up again, so only a real chat id ever reaches the command line.
-    const s = sessions.listSessions(store.accounts).find((x) => x.id === id);
+    const s = (await sessions.listSessions(store.accounts, { fresh: true })).find((x) => x.id === id);
     const acc = store.find(accountId);
     if (!s) return { ok: false, error: 'That chat no longer exists.' };
     if (!acc || !s.accountIds.includes(accountId)) return { ok: false, error: 'That account does not share this chat.' };

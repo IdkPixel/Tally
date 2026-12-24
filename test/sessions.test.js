@@ -3,7 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
-const { listSessions, exportText } = require('../src/core/sessions');
+const { listSessions, processStarts, exportText } = require('../src/core/sessions');
 const { Store } = require('../src/core/store');
 const { tmpDir, write, line } = require('./helpers');
 
@@ -28,11 +28,11 @@ function setup() {
   return { root, work, main, second, chat };
 }
 
-test('lists chats newest first with their folder and title', () => {
+test('lists chats newest first with their folder and title', async () => {
   const { work, main, chat } = setup();
   chat(1, line({ id: 'a', cwd: work }) + row({ type: 'ai-title', aiTitle: 'Old title' }) + row({ type: 'ai-title', aiTitle: 'Fix the login' }), { age: 60000 });
   chat(2, line({ id: 'b', cwd: work }) + row({ type: 'custom-title', customTitle: 'Launcher' }) + row({ type: 'ai-title', aiTitle: 'Something else' }));
-  const list = listSessions([main]);
+  const list = await listSessions([main]);
   assert.deepEqual(list.map((s) => [s.id, s.title]), [[uuid(2), 'Launcher'], [uuid(1), 'Fix the login']]);
   assert.equal(list[0].folder, work);
   assert.equal(list[0].folderExists, true);
@@ -40,46 +40,46 @@ test('lists chats newest first with their folder and title', () => {
   assert.equal(list[0].open, null);
 });
 
-test('uses the folder the chat belongs to, even if it moved to another one', () => {
+test('uses the folder the chat belongs to, even if it moved to another one', async () => {
   const { root, work, main, chat } = setup();
   chat(1, line({ id: 'a', cwd: path.join(root, 'elsewhere') }) + line({ id: 'b', cwd: work }));
-  assert.equal(listSessions([main])[0].folder, work);
+  assert.equal((await listSessions([main]))[0].folder, work);
 });
 
-test('leaves out automated runs, subagent files and empty chats', () => {
+test('leaves out automated runs, subagent files and empty chats', async () => {
   const { work, main, chat } = setup();
   chat(1, row({ type: 'user', entrypoint: 'sdk-cli', cwd: work }));
   chat(2, '');
   write(path.join(main.configDir, 'projects', encode(work), 'agent-abc.jsonl'), line({ id: 'c', cwd: work }));
-  assert.deepEqual(listSessions([main]), []);
+  assert.deepEqual(await listSessions([main]), []);
 });
 
-test('reads only the ends of a large chat', () => {
+test('reads only the ends of a large chat', async () => {
   const { work, main, chat } = setup();
   const filler = row({ type: 'progress', text: 'x'.repeat(1000) }).repeat(3000);
   chat(1, line({ id: 'a', cwd: work }) + filler + row({ type: 'custom-title', customTitle: 'Big one' }));
-  const [s] = listSessions([main]);
+  const [s] = await listSessions([main]);
   assert.equal(s.title, 'Big one');
   assert.equal(s.folder, work);
 });
 
-test('accounts with shared history can all continue a chat, and it is listed once', () => {
+test('accounts with shared history can all continue a chat, and it is listed once', async () => {
   const { work, main, second, chat } = setup();
   chat(1, line({ id: 'a', cwd: work }));
   fs.symlinkSync(path.join(main.configDir, 'projects'), path.join(second.configDir, 'projects'), 'junction');
-  const list = listSessions([main, second]);
+  const list = await listSessions([main, second]);
   assert.equal(list.length, 1);
   assert.deepEqual(list[0].accountIds, ['main', 'second']);
 });
 
-test('separate histories keep their chats to their own account', () => {
+test('separate histories keep their chats to their own account', async () => {
   const { work, main, second, chat } = setup();
   chat(1, line({ id: 'a', cwd: work }));
   chat(2, line({ id: 'b', cwd: work }), { acc: second });
-  assert.deepEqual(listSessions([main, second]).map((s) => s.accountIds.join()).sort(), ['main', 'second']);
+  assert.deepEqual((await listSessions([main, second])).map((s) => s.accountIds.join()).sort(), ['main', 'second']);
 });
 
-test('says which chats are open and in which account', () => {
+test('says which chats are open and in which account', async () => {
   const { work, main, second, chat } = setup();
   chat(1, line({ id: 'a', cwd: work }));
   chat(2, line({ id: 'b', cwd: work }), { age: 1000 });
@@ -87,7 +87,7 @@ test('says which chats are open and in which account', () => {
   write(path.join(second.configDir, 'sessions', '1.json'), JSON.stringify({ pid: process.pid, sessionId: uuid(1), status: 'busy' }));
   write(path.join(main.configDir, 'sessions', '2.json'), JSON.stringify({ pid: 2 ** 30, sessionId: uuid(2), status: 'idle' })); // closed long ago
   write(path.join(main.configDir, 'sessions', '3.json'), 'broken');
-  const [a, b] = listSessions([main, second]);
+  const [a, b] = await listSessions([main, second]);
   assert.deepEqual(a.open, { accountId: 'second', status: 'busy' });
   assert.equal(b.open, null);
 });
@@ -117,4 +117,21 @@ test('exports name, folder and command, the chats named in Tally first', () => {
     'Fix the login', 'D:\\Shop', `claude --resume ${uuid(1)}`, '',
     'Untitled', 'D:\\Old (folder not found)', `claude --resume ${uuid(3)}`, '',
   ].join('\r\n'));
+});
+
+test('a leftover file whose pid now belongs to another program does not block the chat', async () => {
+  const { work, main, chat } = setup();
+  chat(1, line({ id: 'a', cwd: work }));
+  const started = 1798074549186;
+  const procStart = String((BigInt(started) + 11644473600000n) * 10000n); // as Claude Code writes it on Windows
+  write(path.join(main.configDir, 'sessions', '1.json'), JSON.stringify({ pid: process.pid, sessionId: uuid(1), status: 'idle', procStart }));
+  const openWith = async (startsOf) => (await listSessions([main], { startsOf, fresh: true }))[0].open;
+  assert.deepEqual(await openWith(async () => new Map([[process.pid, started]])), { accountId: 'main', status: 'idle' });
+  assert.equal(await openWith(async () => new Map([[process.pid, started + 60000]])), null);
+  assert.ok(await openWith(async () => new Map()), 'stays open when the start time is unknown');
+});
+
+test('reads when a process started', { skip: process.platform !== 'win32' }, async () => {
+  const at = (await processStarts([process.pid])).get(process.pid);
+  assert.ok(Math.abs(at - (Date.now() - process.uptime() * 1000)) < 5000);
 });

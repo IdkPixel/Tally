@@ -21,3 +21,18 @@ test('hides emails inside other text and leaves the rest alone', () => {
   assert.equal(Fmt.maskEmail('D:\\Users\\me\\.claude'), 'D:\\Users\\me\\.claude');
   assert.equal(Fmt.maskEmail(null), '');
 });
+
+test('what is left ignores windows that already reset', () => {
+  const at = (h) => new Date(Date.now() + h * 3600 * 1000).toISOString();
+  assert.equal(Fmt.headroom({ session: { percent: 30, resetsAt: at(1) }, weekly: { percent: 60, resetsAt: at(50) } }), 40);
+  assert.equal(Fmt.headroom({ session: { percent: 90, resetsAt: at(-1) }, weekly: { percent: 60, resetsAt: at(50) } }), 40);
+  assert.equal(Fmt.headroom({ session: { percent: 3, resetsAt: at(-200) }, weekly: { percent: 1, resetsAt: at(-50) } }), null);
+  assert.equal(Fmt.headroom({ session: { percent: 0, resetsAt: null }, weekly: null }), 100);
+  assert.equal(Fmt.headroom(null), null);
+});
+
+test('accounts to continue with: most left first, the ones that need a sign-in last', () => {
+  const acc = (id, status, percent) => ({ id, status, usage: percent == null ? null : { session: { percent, resetsAt: null } } });
+  const list = [acc('out', 'signed_out', 3), acc('expired', 'expired', 1), acc('busy', 'ok', 80), acc('new', 'loading'), acc('free', 'ok', 10)];
+  assert.equal(Fmt.byHeadroom(list).map((a) => a.id).join(), 'free,busy,new,expired,out');
+});

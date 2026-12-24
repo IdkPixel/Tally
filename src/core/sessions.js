@@ -4,12 +4,15 @@
 
 const fs = require('fs');
 const path = require('path');
+const { execFile } = require('child_process');
 const { encodeProjectPath, isDir } = require('./projects');
 const { real } = require('./sharing');
 
 const SESSION_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const CHUNK = 256 * 1024; // chats can be hundreds of MB, so only the two ends are read
+const START_TTL = 60 * 1000;
 const cache = new Map(); // file -> { key, info }
+const checked = new Map(); // pid|start -> { at, same }
 
 function readEnds(file, size) {
   const fd = fs.openSync(file, 'r');
@@ -49,9 +52,27 @@ function isRunning(pid) {
   try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; }
 }
 
-// Claude Code keeps one small file per running session in <config>/sessions.
-function openSessions(accounts) {
-  const open = new Map();
+// When each process started, in ms. Processes that can't be read are left out.
+function processStarts(pids) {
+  if (process.platform !== 'win32' || !pids.length) return Promise.resolve(new Map());
+  const filter = pids.map((p) => 'ProcessId=' + Number(p)).join(' or ');
+  const script = `Get-CimInstance Win32_Process -Filter '${filter}' | ForEach-Object { "$($_.ProcessId) $($_.CreationDate.ToFileTimeUtc())" }`;
+  return new Promise((resolve) => {
+    execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], { windowsHide: true, timeout: 8000 }, (_e, out) => {
+      const rows = [...String(out || '').matchAll(/^(\d+) (\d+)/gm)];
+      resolve(new Map(rows.map((m) => [Number(m[1]), fileTimeToMs(m[2])])));
+    });
+  });
+}
+
+// Windows counts in steps of 100 ns since 1601.
+const fileTimeToMs = (t) => Number(BigInt(t) / 10000n) - 11644473600000;
+
+// Claude Code keeps one small file per running session in <config>/sessions. If it is killed
+// the file stays, and its pid can later belong to another program, so the start time is
+// compared too. That is slow, so the answer is kept for a minute unless `fresh` is set.
+async function openSessions(accounts, { startsOf = processStarts, fresh = false } = {}) {
+  const found = [];
   for (const acc of accounts) {
     const dir = path.join(acc.configDir, 'sessions');
     let names = [];
@@ -59,14 +80,30 @@ function openSessions(accounts) {
     for (const n of names) {
       try {
         const s = JSON.parse(fs.readFileSync(path.join(dir, n), 'utf8'));
-        if (s.sessionId && isRunning(s.pid)) open.set(s.sessionId, { accountId: acc.id, status: s.status || null });
+        if (!s.sessionId || !isRunning(s.pid)) continue;
+        const started = /^\d{17,19}$/.test(s.procStart) ? fileTimeToMs(s.procStart) : null;
+        found.push({ s, started, accountId: acc.id, key: s.pid + '|' + started });
       } catch { /* being written, or already gone */ }
     }
+  }
+  const now = Date.now();
+  const due = found.filter((f) => f.started !== null && (fresh || !checked.has(f.key) || now - checked.get(f.key).at > START_TTL));
+  if (due.length) {
+    const starts = await startsOf(due.map((f) => f.s.pid));
+    for (const f of due) {
+      const real = starts.get(f.s.pid);
+      checked.set(f.key, { at: now, same: real === undefined || Math.abs(real - f.started) < 2000 });
+    }
+  }
+  const open = new Map();
+  for (const f of found) {
+    if (f.started !== null && !checked.get(f.key).same) continue;
+    open.set(f.s.sessionId, { accountId: f.accountId, status: f.s.status || null });
   }
   return open;
 }
 
-function listSessions(accounts) {
+async function listSessions(accounts, options) {
   const roots = new Map(); // real projects folder -> ids of the accounts that use it
   for (const acc of accounts) {
     const root = real(path.join(acc.configDir, 'projects'));
@@ -74,7 +111,7 @@ function listSessions(accounts) {
     if (!roots.has(root)) roots.set(root, []);
     roots.get(root).push(acc.id);
   }
-  const open = openSessions(accounts);
+  const open = await openSessions(accounts, options);
   const seen = new Set();
   const out = [];
   for (const [root, accountIds] of roots) {
@@ -120,4 +157,4 @@ function exportText(list) {
   ].join('\r\n')).join('\r\n');
 }
 
-module.exports = { listSessions, resumeCommand, exportText };
+module.exports = { listSessions, processStarts, resumeCommand, exportText };
