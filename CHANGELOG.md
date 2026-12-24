@@ -10,15 +10,28 @@ All notable changes to Tally are listed here. The format follows [Keep a Changel
 - Sessions page: search your saved chats, give them a name, see which ones are open and in which account, and continue any of them in its folder with the account you choose. Each chat shows its account, and the copies that Claude Code makes when you continue with another account are listed under the original. Copy the resume command of a chat, or export the list to a `.txt`.
 
 ### Changed
+- Limits are checked every 5 minutes by default, or every 10 or 15. The 30-second, 1-minute and 2-minute options are gone because Anthropic refuses accounts that ask that often. A saved shorter setting becomes 5 minutes. Local token counts are still live.
 - Smoother app: the window only redraws what changed and pauses while hidden in the tray. Accounts that share chat history share one file watcher and one scan, statistics are cached, and big chat files are read in slices so the app no longer stutters while Claude Code is writing.
 - New onyx look: near-black surfaces with shaded-white accents, a monochrome logo and icon, and charts in white-to-gray shades. Accounts that still use a default color of the old theme move to the matching onyx tone once. Green, amber and red still mark usage levels.
 
 ### Fixed
 - "Launch at sign-in" now works with `Tally.exe`, also after moving it.
+- Chats over about 500 MB are now counted in the activity. They were skipped without a warning. Reading big chats also takes much less memory.
+- The 7-day chart no longer skips a day after the clocks change.
 - Renewing an expired token no longer overwrites the credentials if you signed in or out of that account in the meantime.
+- If the file with your accounts and settings gets damaged, Tally now uses its last good copy instead of starting from zero, and keeps the damaged file.
+- An account whose sign-in was revoked now shows "Log in" instead of an error.
+- Turning Tally off in the startup apps of Windows is now respected.
 - Linking an account to the shared history no longer deletes a clashing file that has the same size but different content. It now goes to the backup folder like any other clash.
+- "Busiest session", "Most headroom", the number of accounts online and the tray icon no longer use old data of accounts that are signed out, or of a window that already reset.
+- Pressing Enter on "Cancel" in a dialog now cancels.
+- Times and amounts no longer read "1h 60m", "1000K" or "Resets in resetting…".
 - Removing an account or changing shared history while its usage was being fetched no longer leaves a hidden monitor polling in the background.
 - Weekly limits for a single model or surface now show its name instead of `[object Object]`.
+- Accounts no longer get stuck on "Usage service asked to slow down". When Anthropic refuses a check, Tally waits longer each time (10 to 30 minutes) and says when it will try again. Restarting Tally or pressing refresh no longer cuts the wait short.
+- "Updated" now shows the age of the oldest data on screen.
+- When the weekly limits of two models pass the alert level together, both now alert.
+- Dialogs no longer cover the title bar, so the minimize, maximize and close buttons stay visible and usable. "Open Claude Code" also fits in the smallest window.
 
 ## [1.0.0] - 2026-12-23
 

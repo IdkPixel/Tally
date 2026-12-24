@@ -1,6 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('fs');
 const path = require('path');
 const { tmpDir, write } = require('./helpers');
 
@@ -29,9 +30,9 @@ test('discovers signed-in Claude Code folders and remembers removals', () => {
 test('persists settings and creates unique managed folders', () => {
   const ud = tmpDir('userdata2');
   const s1 = new Store(ud);
-  s1.updateSettings({ interval: 120 });
+  s1.updateSettings({ interval: 600 });
   s1.flush();
-  assert.equal(new Store(ud).settings.interval, 120);
+  assert.equal(new Store(ud).settings.interval, 600);
   assert.equal(new Store(ud).settings.shareHistory, true);
   const a = newManagedDir('My Client');
   const b = newManagedDir('My Client');
@@ -52,8 +53,34 @@ test('an isolated profile ignores the CLAUDE_CONFIG_DIR of the running session',
   }
 });
 
+test('a damaged data file is set aside and the last good copy is used', () => {
+  const ud = tmpDir('damaged');
+  const file = path.join(ud, 'tally.json');
+  const s1 = new Store(ud);
+  s1.add({ configDir: path.join(ud, 'acc'), label: 'Mine' });
+  s1.flush();
+  new Store(ud); // opened once with good data
+  const damaged = fs.readFileSync(file, 'utf8').slice(0, -20);
+  fs.writeFileSync(file, damaged);
+
+  const s2 = new Store(ud);
+  assert.deepEqual(s2.accounts.map((a) => a.label), ['Mine']);
+  s2.flush();
+  assert.deepEqual(new Store(ud).accounts.map((a) => a.label), ['Mine']);
+  assert.equal(fs.readFileSync(file + '.damaged', 'utf8'), damaged);
+});
+
+test('deleting the data file starts from zero', () => {
+  const ud = tmpDir('deleted');
+  const s1 = new Store(ud);
+  s1.add({ configDir: path.join(ud, 'acc') });
+  s1.flush();
+  new Store(ud);
+  fs.unlinkSync(path.join(ud, 'tally.json'));
+  assert.equal(new Store(ud).accounts.length, 0);
+});
+
 test('moves first-theme default colors to the onyx palette once, keeping custom ones', () => {
-  const fs = require('fs');
   const ud = tmpDir('theme');
   fs.writeFileSync(path.join(ud, 'tally.json'), JSON.stringify({
     accounts: [

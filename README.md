@@ -27,7 +27,7 @@ The builds are not code-signed yet, so SmartScreen may warn on first launch. Cho
 
 - **Detects each account's plan** (Pro, Max 5x, Max 20x, Team, Enterprise) from the account profile.
 - **Shows live limits:** the current 5-hour session and the weekly limit, plus any per-model weekly limits, with reset countdowns. These come from the same endpoint Claude Code's `/usage` uses.
-- **Shows real-time local activity:** it watches each account's transcripts (`<config>/projects/**/*.jsonl`). When you work in Claude Code, the token counts update within a second and a fresh limit poll is triggered.
+- **Shows real-time local activity:** it watches each account's transcripts (`<config>/projects/**/*.jsonl`). When you work in Claude Code, the token counts update within a second. Limits are checked at most every 5 minutes, because Anthropic refuses more frequent checks.
 - **Tray icon and alerts:** the tray icon ring shows your highest usage. Desktop notifications fire at your threshold, at 95% and at 100%.
 - **Interactive charts:** hover any bar, ring, sparkline or limit bar to see exact values, the token breakdown and reset times.
 - **Opens Claude Code in the folder you choose:** "Open Claude Code" asks which folder to work in. It lists the folders this account has already used, with their chat count and last use, and you can also browse for one. Claude Code saves chats per folder, so the same folder keeps its history. You can start a **New chat**, **Continue last** (`claude --continue`) or **Pick a chat** (`claude --resume`).

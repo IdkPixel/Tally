@@ -16,7 +16,7 @@ const OLD_PALETTE = ['#FF8A5B', '#8B7CFF', '#3DD6B5', '#FFC857', '#5BB8FF', '#FF
 const THEME_VERSION = 2;
 
 const DEFAULT_SETTINGS = {
-  interval: 60, // seconds between usage polls per account
+  interval: 300, // seconds between usage polls per account
   autoRefreshTokens: true,
   notify: true,
   warnAt: 80,
@@ -27,6 +27,11 @@ const DEFAULT_SETTINGS = {
   shareHistory: true, // every account reads and writes the same chat history
 };
 
+// Every 5 minutes at most: the usage service limits accounts that ask too often (HTTP 429).
+function clampInterval(seconds) {
+  return Math.min(900, Math.max(300, Number(seconds) || DEFAULT_SETTINGS.interval));
+}
+
 function norm(p) {
   return path.resolve(p).replace(/[\\/]+$/, '').toLowerCase();
 }
@@ -35,14 +40,35 @@ function isDefaultDir(dir) {
   return norm(dir) === norm(DEFAULT_DIR);
 }
 
+// Returns the saved data. If the file is damaged, for example after a power cut, it is set
+// aside and the copy from the last time Tally opened is used. Throws if there is nothing saved.
+function readSaved(file) {
+  const read = (p) => {
+    const raw = JSON.parse(fs.readFileSync(p, 'utf8'));
+    if (!raw || typeof raw !== 'object') throw new Error('Not a Tally data file');
+    return raw;
+  };
+  const keep = (to) => { try { fs.copyFileSync(file, to); } catch (e) { console.error('store copy failed', e); } };
+  try {
+    const raw = read(file);
+    keep(file + '.bak');
+    return raw;
+  } catch (e) {
+    if (e.code === 'ENOENT') throw e;
+    keep(file + '.damaged');
+    return read(file + '.bak');
+  }
+}
+
 class Store {
   constructor(userData) {
     this.file = path.join(userData, 'tally.json');
     this.data = { settings: { ...DEFAULT_SETTINGS }, accounts: [], ignored: [], cache: {}, sessionNames: {} };
     try {
-      const raw = JSON.parse(fs.readFileSync(this.file, 'utf8'));
+      const raw = readSaved(this.file);
       this.data = Object.assign(this.data, raw);
       this.data.settings = Object.assign({ ...DEFAULT_SETTINGS }, raw.settings || {});
+      this.data.settings.interval = clampInterval(this.data.settings.interval);
     } catch { /* first run */ }
     this.saveTimer = null;
     this.migrateTheme();
@@ -58,7 +84,7 @@ class Store {
     try {
       fs.mkdirSync(path.dirname(this.file), { recursive: true });
       const tmp = this.file + '.tmp';
-      fs.writeFileSync(tmp, JSON.stringify(this.data, null, 2));
+      fs.writeFileSync(tmp, JSON.stringify(this.data, null, 2), { flush: true }); // on disk before it replaces the old one
       fs.renameSync(tmp, this.file);
     } catch (e) {
       console.error('store save failed', e);
@@ -194,4 +220,4 @@ function newManagedDir(label) {
   return dir;
 }
 
-module.exports = { Store, isDefaultDir, newManagedDir, DEFAULT_DIR, MANAGED_ROOT, PALETTE };
+module.exports = { Store, clampInterval, isDefaultDir, newManagedDir, DEFAULT_DIR, MANAGED_ROOT, PALETTE };

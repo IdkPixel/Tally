@@ -10,8 +10,8 @@ const Fmt = {
   },
   tokens(n) {
     if (n == null) return '–';
-    if (n >= 1e9) return (n / 1e9).toFixed(2) + 'B';
-    if (n >= 1e6) return (n / 1e6).toFixed(n >= 1e8 ? 0 : 1) + 'M';
+    if (n >= 999.5e6) return (n / 1e9).toFixed(2) + 'B';
+    if (n >= 999.5e3) return (n / 1e6).toFixed(n >= 1e8 ? 0 : 1) + 'M';
     if (n >= 1e3) return (n / 1e3).toFixed(n >= 1e5 ? 0 : 1) + 'K';
     return String(Math.round(n));
   },
@@ -22,12 +22,12 @@ const Fmt = {
   },
   pct(n) {
     if (n == null) return '–';
-    return n < 10 && n % 1 ? n.toFixed(1) : String(Math.round(n));
+    return n < 9.95 && n % 1 ? n.toFixed(1) : String(Math.round(n));
   },
   countdown(iso) {
     if (!iso) return '—';
     const ms = Date.parse(iso) - Date.now();
-    if (ms <= 0) return 'resetting…';
+    if (ms <= 0) return 'a moment'; // read as "Resets in a moment"
     const s = Math.floor(ms / 1000);
     const d = Math.floor(s / 86400);
     const h = Math.floor((s % 86400) / 3600);
@@ -99,6 +99,27 @@ const Fmt = {
     if (p >= warn) return '#ffb84d';
     return null; // use account color
   },
+  // Limits that say something about now: the account can be checked and the window hasn't reset.
+  currentLimits(a) {
+    const u = this.signedIn(a) && a.usage ? a.usage : {};
+    const now = (w) => (w && !(w.resetsAt && Date.parse(w.resetsAt) <= Date.now()) ? w : null);
+    return { session: now(u.session), weekly: now(u.weekly) };
+  },
+  signedIn(a) {
+    return a.status !== 'signed_out' && a.status !== 'expired';
+  },
+  busiestSession(accounts) {
+    const used = (a) => (this.currentLimits(a).session || { percent: -1 }).percent;
+    return accounts.reduce((best, a) => (used(a) > (best ? used(best) : -1) ? a : best), null);
+  },
+  // The account whose tightest limit is the lowest, as { a, p }.
+  mostHeadroom(accounts) {
+    return accounts.reduce((best, a) => {
+      const used = Object.values(this.currentLimits(a)).filter(Boolean).map((w) => w.percent);
+      const p = Math.max(...used);
+      return used.length && (!best || p < best.p) ? { a, p } : best;
+    }, null);
+  },
   initials(label) {
     const parts = String(label || '?').trim().split(/\s+/);
     return ((parts[0] || '?')[0] + (parts[1] ? parts[1][0] : '')).toUpperCase();
@@ -106,6 +127,12 @@ const Fmt = {
   dayLabel(date) {
     const d = new Date(date + 'T12:00:00');
     return d.toLocaleDateString('en-US', { weekday: 'short' });
+  },
+  // Accounts that can't be checked keep old data, which says nothing about the others.
+  oldestData(accounts) {
+    const times = accounts.filter((a) => a.status !== 'signed_out' && a.status !== 'expired')
+      .map((a) => a.usage && a.usage.fetchedAt).filter(Boolean);
+    return times.length ? Math.min(...times) : 0;
   },
   greeting() {
     const h = new Date().getHours();

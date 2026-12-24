@@ -110,3 +110,12 @@ test('renewing never signs an account back in after a sign-out', async (t) => {
   await assert.rejects(fetchUsage(dir, { allowRefresh: true }), { code: 'no_credentials' });
   assert.equal(readCredentials(dir), null);
 });
+
+test('a sign-in that was revoked before its token expired asks to log in again', async (t) => {
+  const dir = tmpDir('revoked');
+  write(path.join(dir, '.credentials.json'), JSON.stringify({ claudeAiOauth: { accessToken: 'a', refreshToken: 'r', expiresAt: Date.now() + 3600 * 1000 } }));
+  t.mock.method(globalThis, 'fetch', async (url) => (String(url).includes('/oauth/token')
+    ? new Response('{"error":"invalid_grant","error_description":"Refresh token not found or invalid"}', { status: 400 })
+    : new Response('{"error":{"message":"Invalid bearer token"}}', { status: 401 })));
+  await assert.rejects(fetchUsage(dir, { allowRefresh: true }), { status: 401, code: 'invalid_grant' });
+});
